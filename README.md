@@ -29,7 +29,9 @@ Songi is a visual multi-agent workflow builder. Every agent has an expressive fa
 
 ## Features
 
-- **Multi-agent workflows.** Wire **Start**, **Agent**, **Router** (rule or LLM structured output), **Supervisor** (with worker agents & max steps), **Parallel + Merge** (concat or LLM summarize), **Bounded Loop** (max iterations 1–10 with matching recursion limit), **Standalone Tool**, **Human Approval** (LangGraph `interrupt` + Postgres checkpointer), and **End** nodes.
+- **Multi-agent workflows.** Wire **Start**, **Trigger** (Webhook & Cron schedule), **Agent**, **Router** (rule or LLM structured output), **Supervisor** (with worker agents & max steps), **Parallel + Merge** (concat or LLM summarize), **Bounded Loop**, **For Each** (list iteration up to 50 items), **Standalone Tool**, **Knowledge (RAG)**, **App Nodes** (Slack, Email SMTP with allowlist, Google Sheets, HTTP Request), **Human Approval** (LangGraph `interrupt` + Postgres checkpointer), and **End** nodes.
+- **Automation, runs & credentials.** Per-agent webhooks (`/api/hooks/[agentId]/[secret]`), timezone-aware cron triggers (`/api/cron/tick`), persistent per-node Run History (`/agents/[id]/runs`), retries/backoff/error branches, safe `{{ ... }}` expressions, and an AES-256-GCM encrypted `/credentials` vault.
+- **Knowledge, memory & publishing.** Neon `pgvector` semantic RAG (`/knowledge`, `.txt`/`.md`/`.pdf` uploads, `search_knowledge` tool), selectable agent memory (`none` / `last_n` / `summary` + Clear memory), Draft vs Published workflow versions with restore, and secret-stripped JSON export/import/duplicate.
 - **Starter templates.** Includes single-agent templates plus **Research and write** (Researcher -> Writer -> Reviewer) and **Support triage** (Router -> specialist agents).
 - **Per-node model selection.** Mix Groq, NVIDIA NIM, and OpenAI models per node, with UI warnings when a model lacks tool-calling support.
 - **Streaming playground.** Tokens and tool events stream tagged with node ID and name, lighting up active nodes and animating edges on the canvas, with inline **Approve / Reject** buttons for approval checkpoints.
@@ -83,17 +85,22 @@ See [DEPLOY.md](./DEPLOY.md) for Vercel deployment, Neon production migrations, 
 
 ```text
 app/                 Routes, layouts, error boundaries and API handlers
-  api/agents/[agentid]/run/   Rate-limited streaming & resume run endpoint
+  api/agents/[agentid]/run/           Rate-limited streaming & resume run endpoint
+  api/hooks/[agentId]/[secret]/       Hashed-secret webhook triggers
+  api/cron/tick/                      CRON_SECRET scheduled workflow runner
+  api/knowledge/[kbId]/documents/     Authenticated pgvector document upload
 components/          Shared UI (AgentFace, Logo, StatusScreen, shadcn/ui)
 lib/                 Env validation, lazy db client, Better Auth setup
 modules/
-  agents/            Agent CRUD, templates, queries and hooks
-  builder/           Canvas, 9 node types, settings forms and Zustand store
-  playground/        Streaming chat panel, tool traces and approval controls
+  agents/            Agent CRUD, templates, sharing, runs history, queries and hooks
+  builder/           Canvas, 16 node types, variable picker, publish dialog, settings
+  credentials/       AES-256-GCM vault actions and encrypted resolution
+  knowledge/         Chunker, embeddings factory, pgvector search and upload UI
+  playground/        Streaming chat panel, Clear memory, tool traces and approval controls
   runtime/           LLM factory, graph validation, LangGraph compile, checkpointer, rate limiter
-  tools/             Search, weather, GitHub, calculator, webpage, custom HTTP + SSRF guard
-  workflows/         Zod schemas and v1->v2 migration helpers
-prisma/              Schema and migrations
+  tools/             Search, knowledge, weather, GitHub, calculator, webpage, HTTP + SSRF guard
+  workflows/         Zod schemas, safe expressions, cron validator and v1 migration
+prisma/              Schema and migrations (including pgvector extension)
 ```
 
 ## Scripts
