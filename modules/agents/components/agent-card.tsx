@@ -42,6 +42,11 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   useDeleteAgent,
@@ -70,6 +75,8 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
 
   const tone = getAgentTone(agent.id);
   const toolCount = agent.draftDefinition.tools.length;
+  const providerLabel = PROVIDER_LABELS[agent.draftDefinition.model.provider];
+  const modelLabel = agent.draftDefinition.model.modelId;
 
   async function handleUpdate(e: React.FormEvent) {
     e.preventDefault();
@@ -102,127 +109,176 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
     }
   }
 
+  function handleExport() {
+    const payload = buildAgentExportPayload(agent);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${agent.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "agent"}.songi.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <>
       <Card
         className={cn(
-          "flex flex-col justify-between border-[3px] border-outline shadow-hard transition-transform hover:-translate-x-[3px] hover:-translate-y-[3px]",
+          "min-w-0 flex flex-col justify-between border-[3px] border-outline shadow-hard transition-transform hover:-translate-x-[3px] hover:-translate-y-[3px]",
           CARD_TONE_CLASS[tone]
         )}
       >
-        <CardHeader>
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="flex size-12 shrink-0 items-center justify-center rounded-full border-2 border-ink-dark bg-cream p-1">
-                <AgentFace tone={tone} size={36} />
-              </div>
-              <div className="min-w-0">
-                <CardTitle className="truncate text-lg font-extrabold tracking-tight text-ink-dark">
-                  {agent.name}
-                </CardTitle>
-                <CardDescription className="line-clamp-2 text-xs font-medium text-ink-dark">
-                  {agent.description || "Ready to help out."}
-                </CardDescription>
-              </div>
+        <CardHeader className="*:min-w-0">
+          <div className="flex min-w-0 items-start gap-3">
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-full border-2 border-ink-dark bg-cream p-1">
+              <AgentFace tone={tone} size={36} />
             </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                disabled={duplicateAgent.isPending}
-                onClick={async () => {
-                  try {
-                    await duplicateAgent.mutateAsync(agent.id);
-                    toast.add({ title: "Agent duplicated", type: "success" });
-                  } catch (err) {
-                    toast.add({
-                      title: "Duplicate failed",
-                      description:
-                        err instanceof Error ? err.message : "Could not copy.",
-                      type: "error",
-                    });
-                  }
-                }}
-                aria-label="Duplicate agent"
-                title="Duplicate"
-                className="flex size-8 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            <div className="min-w-0 flex-1">
+              <CardTitle
+                title={agent.name}
+                className="line-clamp-2 text-lg leading-tight font-extrabold tracking-tight text-ink-dark [overflow-wrap:anywhere]"
               >
-                <AppIcon icon={Copy01Icon} className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const payload = buildAgentExportPayload(agent);
-                  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-                    type: "application/json",
-                  });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `${agent.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "agent"}.songi.json`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-                aria-label="Export agent JSON"
-                title="Export JSON"
-                className="flex size-8 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-              >
-                <AppIcon icon={Download01Icon} className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setName(agent.name);
-                  setDescription(agent.description);
-                  setEditOpen(true);
-                }}
-                aria-label="Edit agent"
-                className="flex size-8 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-              >
-                <AppIcon icon={Edit02Icon} className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeleteOpen(true)}
-                aria-label="Delete agent"
-                className="flex size-8 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:bg-destructive focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-              >
-                <AppIcon icon={Delete02Icon} className="size-3.5" />
-              </button>
+                {agent.name}
+              </CardTitle>
+              <CardDescription className="mt-1 line-clamp-2 text-xs font-medium text-ink-dark [overflow-wrap:anywhere]">
+                {agent.description || "Ready to help out."}
+              </CardDescription>
             </div>
           </div>
         </CardHeader>
 
-        <CardContent>
-          <div className="flex flex-wrap items-center gap-2">
+        <CardContent className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Badge
               variant="cream"
               className="-rotate-2 border-ink-dark text-ink-dark"
             >
-              {PROVIDER_LABELS[agent.draftDefinition.model.provider]}
+              {providerLabel}
             </Badge>
-            <Badge
-              variant="cream"
-              className="rotate-2 border-ink-dark text-ink-dark"
-            >
-              {agent.draftDefinition.model.modelId}
-            </Badge>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span className="inline-flex max-w-full min-w-0 cursor-default" />
+                }
+              >
+                <Badge
+                  variant="cream"
+                  className="max-w-44 min-w-0 rotate-2 border-ink-dark text-ink-dark"
+                >
+                  <span className="block truncate">{modelLabel}</span>
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent>
+                {providerLabel} · {modelLabel}
+              </TooltipContent>
+            </Tooltip>
+
             <Badge
               variant="cream"
               className="-rotate-1 border-ink-dark text-ink-dark"
             >
               {toolCount} {toolCount === 1 ? "tool" : "tools"}
             </Badge>
+
+            <Badge
+              variant="cream"
+              className="rotate-1 border-ink-dark text-ink-dark"
+            >
+              {agent.canvas.nodes.length} nodes
+            </Badge>
           </div>
         </CardContent>
 
-        <CardFooter className="justify-between border-t-2 border-ink-dark bg-cream/90">
-          <span className="font-mono text-xs font-medium text-ink-dark">
-            {agent.canvas.nodes.length} nodes
-          </span>
+        <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-ink-dark bg-cream/90 px-3.5 py-3">
+          <div className="flex shrink-0 items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    disabled={duplicateAgent.isPending}
+                    onClick={async () => {
+                      try {
+                        await duplicateAgent.mutateAsync(agent.id);
+                        toast.add({ title: "Agent duplicated", type: "success" });
+                      } catch (err) {
+                        toast.add({
+                          title: "Duplicate failed",
+                          description:
+                            err instanceof Error ? err.message : "Could not copy.",
+                          type: "error",
+                        });
+                      }
+                    }}
+                    aria-label="Duplicate agent"
+                    className="flex size-9 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
+                  />
+                }
+              >
+                <AppIcon icon={Copy01Icon} className="size-4" />
+              </TooltipTrigger>
+              <TooltipContent>Duplicate agent</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    aria-label="Export agent JSON"
+                    className="flex size-9 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                  />
+                }
+              >
+                <AppIcon icon={Download01Icon} className="size-4" />
+              </TooltipTrigger>
+              <TooltipContent>Export JSON</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setName(agent.name);
+                      setDescription(agent.description);
+                      setEditOpen(true);
+                    }}
+                    aria-label="Edit agent"
+                    className="flex size-9 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                  />
+                }
+              >
+                <AppIcon icon={Edit02Icon} className="size-4" />
+              </TooltipTrigger>
+              <TooltipContent>Edit name & description</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={() => setDeleteOpen(true)}
+                    aria-label="Delete agent"
+                    className="flex size-9 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:bg-destructive focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                  />
+                }
+              >
+                <AppIcon icon={Delete02Icon} className="size-4" />
+              </TooltipTrigger>
+              <TooltipContent>Delete agent</TooltipContent>
+            </Tooltip>
+          </div>
+
           <Link
             href={`/agents/${agent.id}/builder`}
-            className="inline-flex h-8 items-center justify-center rounded-control border-2 border-ink-dark bg-panel px-3.5 text-xs font-extrabold text-foreground shadow-[3px_3px_0px_0px_var(--ink-dark)] transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+            className="inline-flex h-9 shrink-0 items-center justify-center rounded-control border-2 border-ink-dark bg-panel px-3 text-xs font-extrabold whitespace-nowrap text-foreground shadow-[3px_3px_0px_0px_var(--ink-dark)] transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
           >
             Open builder
           </Link>
