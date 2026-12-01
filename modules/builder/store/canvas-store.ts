@@ -8,6 +8,7 @@ import {
 } from "@xyflow/react";
 import { create } from "zustand";
 import type { AgentFaceState } from "@/components/agent-face";
+import type { LatestNodeStatusDto } from "@/modules/agents/actions/automation";
 import {
   canvasStateToFlow,
   type FlowEdge,
@@ -23,6 +24,7 @@ import {
   startNodeDataSchema,
   supervisorNodeDataSchema,
   toolNodeDataSchema,
+  triggerNodeDataSchema,
   type CanvasNodeType,
   type CanvasState,
 } from "@/modules/workflows/lib/schema";
@@ -36,6 +38,8 @@ type CanvasStoreState = {
   isRunActive: boolean;
   activeNodeId: string | null;
   runFaceState: AgentFaceState;
+  latestNodeStatuses: LatestNodeStatusDto;
+  inspectedNodeId: string | null;
   initFromCanvas: (agentId: string, canvas: CanvasState) => void;
   onNodesChange: (changes: NodeChangeset<FlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
@@ -45,6 +49,8 @@ type CanvasStoreState = {
   deleteNode: (nodeId: string) => void;
   updateNodeData: (nodeId: string, patch: Record<string, unknown>) => void;
   markSaved: () => void;
+  setLatestNodeStatuses: (statuses: LatestNodeStatusDto) => void;
+  setInspectedNodeId: (nodeId: string | null) => void;
   setRunVisualState: (patch: {
     isRunActive?: boolean;
     activeNodeId?: string | null;
@@ -66,6 +72,8 @@ function defaultNodeData(
   switch (type) {
     case "start":
       return startNodeDataSchema.parse({ label: "Start" });
+    case "trigger":
+      return triggerNodeDataSchema.parse({ label: "Trigger" });
     case "end":
       return endNodeDataSchema.parse({ label: "End" });
     case "agent":
@@ -90,6 +98,7 @@ function resolveEdgeLabel(
   sourceHandle: string | null | undefined
 ): string | undefined {
   if (!sourceNode || !sourceHandle) return undefined;
+  if (sourceHandle === "error") return "error";
   if (sourceNode.type === "router") {
     const parsed = routerNodeDataSchema.safeParse(sourceNode.data);
     if (sourceHandle === "default") return "default";
@@ -117,6 +126,8 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   isRunActive: false,
   activeNodeId: null,
   runFaceState: "idle",
+  latestNodeStatuses: {},
+  inspectedNodeId: null,
 
   initFromCanvas: (agentId, canvas) => {
     const flow = canvasStateToFlow(canvas);
@@ -132,6 +143,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
       isRunActive: false,
       activeNodeId: null,
       runFaceState: "idle",
+      inspectedNodeId: null,
     });
   },
 
@@ -222,6 +234,14 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
 
   markSaved: () => {
     set({ isDirty: false });
+  },
+
+  setLatestNodeStatuses: (latestNodeStatuses) => {
+    set({ latestNodeStatuses });
+  },
+
+  setInspectedNodeId: (inspectedNodeId) => {
+    set({ inspectedNodeId });
   },
 
   setRunVisualState: (patch) => {

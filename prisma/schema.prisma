@@ -13,37 +13,44 @@ datasource db {
 }
 
 model User {
-  id            String    @id
+  id            String          @id
   name          String
   email         String
-  emailVerified Boolean   @default(false)
+  emailVerified Boolean         @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
   sessions      Session[]
   accounts      Account[]
   agents        Agent[]
   conversations Conversation[]
+  webhooks      AgentWebhook[]
+  schedules     AgentSchedule[]
+  runs          Run[]
+  credentials   Credential[]
 
   @@unique([email])
   @@map("user")
 }
 
 model Agent {
-  id              String   @id @default(cuid())
+  id              String          @id @default(cuid())
   userId          String
   templateId      String?
   name            String
-  description     String   @default("")
-  icon            String   @default("🤖")
-  welcomeMessage  String   @default("")
-  starterPrompts  Json     @default("[]")
+  description     String          @default("")
+  icon            String          @default("🤖")
+  welcomeMessage  String          @default("")
+  starterPrompts  Json            @default("[]")
   draftDefinition Json
-  canvas          Json     @default("{}")
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  canvas          Json            @default("{}")
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversations   Conversation[]
+  webhook         AgentWebhook?
+  schedules       AgentSchedule[]
+  runs            Run[]
 
   @@index([userId])
   @@map("agent")
@@ -164,4 +171,98 @@ model RateLimitBucket {
 
   @@index([resetAt])
   @@map("rate_limit_bucket")
+}
+
+model AgentWebhook {
+  id           String   @id @default(cuid())
+  agentId      String   @unique @map("agent_id")
+  userId       String   @map("user_id")
+  secretHash   String   @map("secret_hash")
+  secretPrefix String   @map("secret_prefix")
+  enabled      Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  agent        Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("agent_webhook")
+}
+
+model AgentSchedule {
+  id             String    @id @default(cuid())
+  agentId        String    @unique @map("agent_id")
+  userId         String    @map("user_id")
+  cronExpression String    @map("cron_expression")
+  timezone       String    @default("Asia/Kolkata")
+  enabled        Boolean   @default(true)
+  lastRunAt      DateTime? @map("last_run_at")
+  nextRunAt      DateTime? @map("next_run_at")
+  lockedAt       DateTime? @map("locked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  agent          Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, nextRunAt])
+  @@index([userId])
+  @@map("agent_schedule")
+}
+
+model Run {
+  id          String    @id @default(cuid())
+  agentId     String    @map("agent_id")
+  userId      String    @map("user_id")
+  triggerType String    @map("trigger_type")
+  status      String    @default("running")
+  input       String    @default("")
+  output      String    @default("")
+  error       String?
+  tokens      Int       @default(0)
+  startedAt   DateTime  @default(now()) @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+  agent       Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nodeRuns    NodeRun[]
+
+  @@index([agentId, startedAt])
+  @@index([userId])
+  @@map("run")
+}
+
+model NodeRun {
+  id         String   @id @default(cuid())
+  runId      String   @map("run_id")
+  nodeId     String   @map("node_id")
+  nodeName   String   @map("node_name")
+  nodeType   String   @map("node_type")
+  status     String
+  input      String   @default("")
+  output     String   @default("")
+  error      String?
+  durationMs Int      @default(0) @map("duration_ms")
+  tokens     Int      @default(0)
+  order      Int      @default(0)
+  createdAt  DateTime @default(now()) @map("created_at")
+  run        Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, order])
+  @@map("node_run")
+}
+
+model Credential {
+  id               String   @id @default(cuid())
+  userId           String   @map("user_id")
+  name             String
+  type             String
+  encryptedPayload String   @map("encrypted_payload")
+  iv               String
+  authTag          String   @map("auth_tag")
+  maskedHint       String   @map("masked_hint")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("credential")
 }

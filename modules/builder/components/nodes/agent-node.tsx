@@ -14,6 +14,7 @@ import type { FlowNode } from "@/modules/builder/lib/serialize";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 import { agentNodeDataSchema } from "@/modules/workflows/lib/schema";
 import { NodeShell } from "./node-shell";
+import { NodeStatusChip } from "./node-status-chip";
 
 export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
   const activeNodeId = useCanvasStore((s) => s.activeNodeId);
@@ -62,6 +63,7 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
             </p>
           </div>
         </div>
+        <NodeStatusChip nodeId={id} />
       </div>
 
       {nodeData.instructions && (
@@ -115,6 +117,13 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
         type="source"
         position={Position.Right}
         className="size-3.5! border-2! border-ink-dark! bg-cream!"
+      />
+      <Handle
+        id="error"
+        type="source"
+        position={Position.Bottom}
+        title="On error branch"
+        className="size-3! border-2! border-ink-dark! bg-destructive!"
       />
     </NodeShell>
   );

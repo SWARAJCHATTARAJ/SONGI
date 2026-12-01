@@ -8,6 +8,7 @@ import type { FlowNode } from "@/modules/builder/lib/serialize";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 import { toolNodeDataSchema } from "@/modules/workflows/lib/schema";
 import { NodeShell } from "./node-shell";
+import { NodeStatusChip } from "./node-status-chip";
 
 export function ToolNode({ id, data, selected }: NodeProps<FlowNode>) {
   const activeNodeId = useCanvasStore((s) => s.activeNodeId);
@@ -43,6 +44,7 @@ export function ToolNode({ id, data, selected }: NodeProps<FlowNode>) {
             </p>
           </div>
         </div>
+        <NodeStatusChip nodeId={id} />
       </div>
       <div className="mt-2.5 flex flex-wrap gap-1">
         <Badge variant="mint" className="-rotate-2 text-[10px]">
@@ -53,6 +55,13 @@ export function ToolNode({ id, data, selected }: NodeProps<FlowNode>) {
         type="source"
         position={Position.Right}
         className="size-3.5! border-2! border-ink-dark! bg-mint!"
+      />
+      <Handle
+        id="error"
+        type="source"
+        position={Position.Bottom}
+        title="On error branch"
+        className="size-3! border-2! border-ink-dark! bg-destructive!"
       />
     </NodeShell>
   );

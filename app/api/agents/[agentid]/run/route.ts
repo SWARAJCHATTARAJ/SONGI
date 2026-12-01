@@ -176,10 +176,12 @@ export async function POST(
 
         try {
           const result = await runAgentWorkflow({
+            agentId: agent.id,
             canvas: agent.canvas,
             userId,
             userMessage: isResume ? undefined : bodyData.message,
             history: priorMessages,
+            triggerType: "chat",
             threadId,
             resume: isResume ? bodyData.resume : undefined,
             emit: (ev) => send(ev),

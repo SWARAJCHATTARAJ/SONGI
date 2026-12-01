@@ -15,12 +15,13 @@ export type CreateChatModelOptions = {
   provider?: LlmProvider;
   modelId?: string;
   temperature?: number;
+  apiKeyOverride?: string;
 };
 
 /**
  * Single LLM provider factory for Songi.
  * Resolves Groq (default), OpenAI, or NVIDIA NIM (via ChatOpenAI baseURL)
- * using validated environment configuration.
+ * using optional per-node credential override or validated environment config.
  */
 export function createChatModel(
   options: CreateChatModelOptions = {}
@@ -31,13 +32,14 @@ export function createChatModel(
 
   switch (provider) {
     case "groq": {
-      if (!env.GROQ_API_KEY) {
+      const apiKey = options.apiKeyOverride || env.GROQ_API_KEY;
+      if (!apiKey) {
         throw new LlmConfigurationError(
-          "GROQ_API_KEY is not configured. Add GROQ_API_KEY to .env or choose another LLM provider."
+          "GROQ_API_KEY is not configured. Add GROQ_API_KEY to .env, attach a Groq credential, or pick another provider."
         );
       }
       return new ChatGroq({
-        apiKey: env.GROQ_API_KEY,
+        apiKey,
         model: options.modelId?.trim() || env.GROQ_MODEL,
         temperature,
         streaming: true,
@@ -45,13 +47,14 @@ export function createChatModel(
     }
 
     case "openai": {
-      if (!env.OPENAI_API_KEY) {
+      const apiKey = options.apiKeyOverride || env.OPENAI_API_KEY;
+      if (!apiKey) {
         throw new LlmConfigurationError(
-          "OPENAI_API_KEY is not configured. Add OPENAI_API_KEY to .env or switch the node to Groq."
+          "OPENAI_API_KEY is not configured. Add OPENAI_API_KEY to .env, attach an OpenAI credential, or switch the node to Groq."
         );
       }
       return new ChatOpenAI({
-        apiKey: env.OPENAI_API_KEY,
+        apiKey,
         model: options.modelId?.trim() || env.OPENAI_MODEL,
         temperature,
         streaming: true,
@@ -59,13 +62,14 @@ export function createChatModel(
     }
 
     case "nvidia": {
-      if (!env.NVIDIA_API_KEY) {
+      const apiKey = options.apiKeyOverride || env.NVIDIA_API_KEY;
+      if (!apiKey) {
         throw new LlmConfigurationError(
-          "NVIDIA_API_KEY is not configured. Add NVIDIA_API_KEY to .env or switch the node to Groq."
+          "NVIDIA_API_KEY is not configured. Add NVIDIA_API_KEY to .env, attach an NVIDIA credential, or switch the node to Groq."
         );
       }
       return new ChatOpenAI({
-        apiKey: env.NVIDIA_API_KEY,
+        apiKey,
         model: options.modelId?.trim() || env.NVIDIA_MODEL,
         temperature,
         streaming: true,

@@ -1,3 +1,5 @@
+import { isValidCronAndTimezone } from "@/modules/workflows/lib/cron";
+import { validateExpressionTemplate } from "@/modules/workflows/lib/expressions";
 import type {
   CanvasEdge,
   CanvasNode,
@@ -8,6 +10,7 @@ export type GraphValidationResult =
   | {
       valid: true;
       startNodeId: string;
+      entryType: "start" | "trigger";
       executionOrder: string[];
       recommendedRecursionLimit: number;
       hasApprovalNode: boolean;
@@ -74,6 +77,34 @@ function canReachTarget(
   return false;
 }
 
+function validateNodeExpressions(node: CanvasNode, errors: string[]): void {
+  const fieldsToCheck: Array<{ name: string; value: string }> = [];
+
+  if (node.type === "agent") {
+    fieldsToCheck.push({ name: "instructions", value: node.data.instructions });
+  } else if (node.type === "tool") {
+    for (const [k, v] of Object.entries(node.data.inputMapping)) {
+      fieldsToCheck.push({ name: `inputMapping.${k}`, value: v });
+    }
+  } else if (node.type === "router") {
+    fieldsToCheck.push({ name: "instructions", value: node.data.instructions });
+  } else if (node.type === "supervisor") {
+    fieldsToCheck.push({ name: "instructions", value: node.data.instructions });
+  } else if (node.type === "merge") {
+    fieldsToCheck.push({ name: "instructions", value: node.data.instructions });
+  }
+
+  for (const field of fieldsToCheck) {
+    if (!field.value.includes("{{") && !field.value.includes("}}")) continue;
+    const res = validateExpressionTemplate(field.value);
+    if (!res.valid) {
+      errors.push(
+        `Node "${node.data.label}" (${field.name}): ${res.errors[0]}`
+      );
+    }
+  }
+}
+
 export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult {
   const errors: string[] = [];
   const nodeMap = new Map<string, CanvasNode>();
@@ -86,16 +117,20 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
     }
   }
 
-  const startNodes = canvas.nodes.filter((n) => n.type === "start");
+  const entryNodes = canvas.nodes.filter(
+    (n) => n.type === "start" || n.type === "trigger"
+  );
   const endNodes = canvas.nodes.filter((n) => n.type === "end");
   const executableNodes = canvas.nodes.filter(
     (n) => n.type === "agent" || n.type === "supervisor" || n.type === "tool"
   );
 
-  if (startNodes.length === 0) {
-    errors.push("Workflow must contain a Start node.");
-  } else if (startNodes.length > 1) {
-    errors.push("Workflow can only have one Start node.");
+  if (entryNodes.length === 0) {
+    errors.push("Workflow must contain a Start or Trigger node.");
+  } else if (entryNodes.length > 1) {
+    errors.push(
+      "Workflow can only have one entry node (either Start or Trigger)."
+    );
   }
 
   if (executableNodes.length === 0) {
@@ -136,8 +171,10 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
     if (sourceNode?.type === "end") {
       errors.push(`End node "${edge.source}" cannot have outgoing edges.`);
     }
-    if (targetNode?.type === "start") {
-      errors.push(`Start node "${edge.target}" cannot have incoming edges.`);
+    if (targetNode?.type === "start" || targetNode?.type === "trigger") {
+      errors.push(
+        `Entry node "${edge.target}" cannot have incoming edges.`
+      );
     }
 
     adjacency.get(edge.source)?.push(edge.target);
@@ -151,6 +188,18 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
   for (const node of canvas.nodes) {
     const out = outgoingEdges.get(node.id) ?? [];
     const inc = incomingEdges.get(node.id) ?? [];
+
+    validateNodeExpressions(node, errors);
+
+    if (node.type === "trigger" && node.data.triggerType === "schedule") {
+      const cronCheck = isValidCronAndTimezone(
+        node.data.cronExpression,
+        node.data.timezone
+      );
+      if (!cronCheck.valid) {
+        errors.push(`Trigger "${node.data.label}": ${cronCheck.error}`);
+      }
+    }
 
     if (node.type === "router") {
       const seenLabels = new Set<string>();
@@ -261,13 +310,14 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
     }
   }
 
-  if (errors.length > 0 || startNodes.length !== 1) {
+  if (errors.length > 0 || entryNodes.length !== 1) {
     return { valid: false, errors };
   }
 
-  const startId = startNodes[0].id;
+  const startNode = entryNodes[0]!;
+  const startId = startNode.id;
 
-  // Reachability from Start
+  // Reachability from Entry
   const reachable = new Set<string>();
   const bfsQueue: string[] = [startId];
   while (bfsQueue.length > 0) {
@@ -284,14 +334,14 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
   for (const node of canvas.nodes) {
     if (!reachable.has(node.id)) {
       errors.push(
-        `Orphan node "${node.data.label}" (${node.id}) is not reachable from Start.`
+        `Orphan node "${node.data.label}" (${node.id}) is not reachable from ${startNode.data.label}.`
       );
     }
   }
 
   const reachesEnd = endNodes.some((end) => reachable.has(end.id));
   if (!reachesEnd) {
-    errors.push("Start node must connect through to an End node.");
+    errors.push("Entry node must connect through to an End node.");
   }
 
   // Guarded cycle check:
@@ -324,7 +374,7 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
     return { valid: false, errors };
   }
 
-  // Deterministic execution order (BFS from Start for UI/inspection)
+  // Deterministic execution order (BFS from Entry)
   const order: string[] = [];
   const visitedOrder = new Set<string>();
   const orderQueue: string[] = [startId];
@@ -340,7 +390,6 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
     }
   }
 
-  // Compute matching LangGraph recursionLimit from bounded loop/supervisor counts
   let loopBudget = 0;
   for (const node of canvas.nodes) {
     if (node.type === "loop" || node.type === "router") {
@@ -359,6 +408,7 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
   return {
     valid: true,
     startNodeId: startId,
+    entryType: startNode.type === "trigger" ? "trigger" : "start",
     executionOrder: order,
     recommendedRecursionLimit,
     hasApprovalNode,

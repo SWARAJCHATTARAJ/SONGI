@@ -2,7 +2,7 @@ import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
 
 const PUBLIC_ROUTES = new Set(["/login"]);
-const AUTH_API_PREFIX = "/api/auth";
+const PUBLIC_API_PREFIXES = ["/api/auth", "/api/hooks", "/api/cron"];
 
 const SECURITY_HEADERS: Record<string, string> = {
   "X-Frame-Options": "DENY",
@@ -22,10 +22,16 @@ function isPublicRoute(pathname: string): boolean {
   return PUBLIC_ROUTES.has(pathname);
 }
 
+function isPublicApi(pathname: string): boolean {
+  return PUBLIC_API_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  if (pathname === AUTH_API_PREFIX || pathname.startsWith(`${AUTH_API_PREFIX}/`)) {
+  if (isPublicApi(pathname)) {
     return applySecurityHeaders(NextResponse.next());
   }
 

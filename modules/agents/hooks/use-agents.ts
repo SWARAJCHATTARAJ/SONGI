@@ -12,6 +12,13 @@ import {
   saveAgentCanvasAction,
   updateAgentMetadataAction,
 } from "@/modules/agents/actions";
+import {
+  getLatestNodeStatusesAction,
+  getWebhookInfoAction,
+  listAgentRunsAction,
+  regenerateWebhookSecretAction,
+  rerunWithSameInputAction,
+} from "@/modules/agents/actions/automation";
 import { agentQueryKeys } from "@/modules/agents/lib/query-keys";
 import type { CanvasState, StarterPrompts } from "@/modules/workflows/lib/schema";
 
@@ -158,6 +165,84 @@ export function useDeleteConversation(agentId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: agentQueryKeys.conversations(agentId),
+      });
+    },
+  });
+}
+
+export function useAgentWebhook(agentId: string) {
+  return useQuery({
+    queryKey: agentQueryKeys.webhook(agentId),
+    queryFn: async () => {
+      const res = await getWebhookInfoAction(agentId);
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    enabled: Boolean(agentId),
+  });
+}
+
+export function useRegenerateWebhookSecret(agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await regenerateWebhookSecretAction(agentId);
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: agentQueryKeys.webhook(agentId),
+      });
+    },
+  });
+}
+
+export function useAgentRuns(agentId: string) {
+  return useQuery({
+    queryKey: agentQueryKeys.runs(agentId),
+    queryFn: async () => {
+      const res = await listAgentRunsAction(agentId);
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    enabled: Boolean(agentId),
+    refetchInterval: (query) => {
+      const list = query.state.data;
+      const hasRunning = Array.isArray(list)
+        ? list.some((r) => r.status === "running")
+        : false;
+      return hasRunning ? 2000 : false;
+    },
+  });
+}
+
+export function useLatestNodeStatuses(agentId: string) {
+  return useQuery({
+    queryKey: agentQueryKeys.nodeStatuses(agentId),
+    queryFn: async () => {
+      const res = await getLatestNodeStatusesAction(agentId);
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    enabled: Boolean(agentId),
+  });
+}
+
+export function useRerunWorkflow(agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (sourceRunId: string) => {
+      const res = await rerunWithSameInputAction(agentId, sourceRunId);
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: agentQueryKeys.runs(agentId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: agentQueryKeys.nodeStatuses(agentId),
       });
     },
   });

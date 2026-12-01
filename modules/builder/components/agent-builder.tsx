@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
+  Activity01Icon,
   Add01Icon,
   AlertCircleIcon,
   ArrowLeft01Icon,
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   Edit02Icon,
+  FlashIcon,
   FloppyDiskIcon,
   GitBranchIcon,
   GitMergeIcon,
@@ -44,11 +46,13 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
+  useLatestNodeStatuses,
   useSaveAgentCanvas,
   useUpdateAgentMetadata,
 } from "@/modules/agents/hooks/use-agents";
 import type { AgentDto } from "@/modules/agents/lib/serializers";
 import { AgentCanvas } from "@/modules/builder/components/agent-canvas";
+import { NodeRunDialog } from "@/modules/builder/components/node-run-dialog";
 import { NodeSettingsPanel } from "@/modules/builder/components/node-settings-panel";
 import { flowToCanvasState } from "@/modules/builder/lib/serialize";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
@@ -64,9 +68,17 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
   const runFaceState = useCanvasStore((s) => s.runFaceState);
   const addNode = useCanvasStore((s) => s.addNode);
   const markSaved = useCanvasStore((s) => s.markSaved);
+  const setLatestNodeStatuses = useCanvasStore((s) => s.setLatestNodeStatuses);
 
   const saveCanvas = useSaveAgentCanvas(agent.id);
   const updateMetadata = useUpdateAgentMetadata(agent.id);
+  const nodeStatusesQuery = useLatestNodeStatuses(agent.id);
+
+  useEffect(() => {
+    if (nodeStatusesQuery.data) {
+      setLatestNodeStatuses(nodeStatusesQuery.data);
+    }
+  }, [nodeStatusesQuery.data, setLatestNodeStatuses]);
 
   const [rightTab, setRightTab] = useState<"settings" | "chat">("chat");
   const [editOpen, setEditOpen] = useState(false);
@@ -255,6 +267,13 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
+                onClick={() => addNode("trigger")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={FlashIcon} className="size-4" />
+                Trigger
+              </DropdownMenuItem>
+              <DropdownMenuItem
                 onClick={() => addNode("start")}
                 className="cursor-pointer font-medium"
               >
@@ -270,6 +289,14 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+
+          <Link
+            href={`/agents/${agent.id}/runs`}
+            className="inline-flex h-8 items-center gap-1.5 rounded-control border-2 border-outline bg-card px-2.5 text-xs font-extrabold shadow-hard-sm transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+          >
+            <AppIcon icon={Activity01Icon} className="size-3.5" />
+            Runs
+          </Link>
 
           <Button
             type="button"
@@ -330,6 +357,8 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
           </div>
         </div>
       </div>
+
+      <NodeRunDialog agentId={agent.id} />
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>

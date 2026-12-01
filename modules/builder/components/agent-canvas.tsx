@@ -24,12 +24,14 @@ import { RouterNode } from "@/modules/builder/components/nodes/router-node";
 import { StartNode } from "@/modules/builder/components/nodes/start-node";
 import { SupervisorNode } from "@/modules/builder/components/nodes/supervisor-node";
 import { ToolNode } from "@/modules/builder/components/nodes/tool-node";
+import { TriggerNode } from "@/modules/builder/components/nodes/trigger-node";
 import { SongiEdge } from "@/modules/builder/components/songi-edge";
 import type { FlowEdge } from "@/modules/builder/lib/serialize";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 
 const nodeTypes: NodeTypes = {
   start: StartNode,
+  trigger: TriggerNode,
   agent: AgentNode,
   end: EndNode,
   router: RouterNode,
@@ -63,7 +65,11 @@ export function AgentCanvas() {
       const targetNode = nodes.find((n) => n.id === conn.target);
       if (!sourceNode || !targetNode) return false;
 
-      if (sourceNode.type === "end" || targetNode.type === "start") {
+      if (
+        sourceNode.type === "end" ||
+        targetNode.type === "start" ||
+        targetNode.type === "trigger"
+      ) {
         return false;
       }
 
@@ -82,8 +88,9 @@ export function AgentCanvas() {
         }
       }
 
-      // Single-target branching handles (each router branch, loop body/done, approval branches, supervisor done)
+      // Single-target branching handles (each router branch, loop body/done, approval branches, supervisor done, error branch)
       const isSingleTargetBranchHandle =
+        conn.sourceHandle === "error" ||
         sourceNode.type === "router" ||
         sourceNode.type === "loop" ||
         sourceNode.type === "approval" ||
@@ -138,7 +145,11 @@ export function AgentCanvas() {
           zoomable
           pannable
           nodeColor={(node) => {
-            if (node.type === "start" || node.type === "supervisor") {
+            if (
+              node.type === "start" ||
+              node.type === "trigger" ||
+              node.type === "supervisor"
+            ) {
               return "var(--lemon)";
             }
             if (node.type === "end" || node.type === "merge") {

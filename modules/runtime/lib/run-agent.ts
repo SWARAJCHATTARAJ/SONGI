@@ -13,6 +13,12 @@ import type {
 import { PrismaCheckpointSaver } from "./checkpointer";
 import { compileWorkflowGraph } from "./compile-workflow";
 import type { StreamEmitter } from "./run-agent-node";
+import {
+  createRunRecord,
+  finalizeRunRecord,
+  recordNodeRun,
+  type NodeRunInputRecord,
+} from "./run-history";
 import { validateCanvasGraph } from "./validate-graph";
 
 export type HistoryMessage = {
@@ -28,6 +34,7 @@ export type WorkflowInterruptInfo = {
 };
 
 export type RunWorkflowResult = {
+  runId?: string;
   content: string;
   toolEvents: ToolEvent[];
   nodeSegments: MessageNodeSegment[];
@@ -66,10 +73,13 @@ function extractInterrupt(
 }
 
 export async function runAgentWorkflow(params: {
+  agentId?: string;
   canvas: CanvasState;
   userId: string;
   userMessage?: string;
   history: HistoryMessage[];
+  triggerType?: "chat" | "webhook" | "schedule";
+  triggerPayload?: unknown;
   threadId?: string;
   resume?: { threadId: string; approved: boolean };
   emit?: StreamEmitter;
@@ -77,13 +87,17 @@ export async function runAgentWorkflow(params: {
   maxNodeExecutions?: number;
   maxTokens?: number;
   maxWallTimeMs?: number;
+  existingRunId?: string;
 }): Promise<RunWorkflowResult> {
   const env = getEnv();
   const {
+    agentId,
     canvas,
     userId,
     userMessage = "",
     history,
+    triggerType = "chat",
+    triggerPayload = {},
     threadId,
     resume,
     emit,
@@ -91,6 +105,7 @@ export async function runAgentWorkflow(params: {
     maxNodeExecutions = env.RUN_MAX_NODE_EXECUTIONS,
     maxTokens = env.RUN_MAX_TOKENS,
     maxWallTimeMs = env.RUN_MAX_WALL_TIME_MS,
+    existingRunId,
   } = params;
 
   const validation = validateCanvasGraph(canvas);
@@ -109,12 +124,28 @@ export async function runAgentWorkflow(params: {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const collectedToolEvents: ToolEvent[] = [];
   const collectedSegments: MessageNodeSegment[] = [];
+  const collectedNodeRuns: NodeRunInputRecord[] = [];
 
   const activeThreadId =
     resume?.threadId ?? threadId ?? `thread-${Date.now().toString(36)}`;
   const resolvedCheckpointer =
     checkpointer ??
     (validation.hasApprovalNode ? new PrismaCheckpointSaver() : undefined);
+
+  let runId = existingRunId;
+  if (!runId && agentId) {
+    runId = await createRunRecord({
+      agentId,
+      userId,
+      triggerType,
+      input:
+        triggerType === "chat"
+          ? resume
+            ? { approved: resume.approved }
+            : userMessage
+          : triggerPayload,
+    });
+  }
 
   try {
     const compiled = compileWorkflowGraph(canvas, {
@@ -123,6 +154,12 @@ export async function runAgentWorkflow(params: {
       emit,
       collectedToolEvents,
       collectedSegments,
+      collectedNodeRuns,
+      onNodeRun: runId
+        ? async (entry) => {
+            await recordNodeRun({ runId: runId!, entry });
+          }
+        : undefined,
       checkpointer: resolvedCheckpointer,
       maxNodeExecutions,
       maxTokens,
@@ -136,6 +173,12 @@ export async function runAgentWorkflow(params: {
         : {}),
     };
 
+    const initialInputText =
+      userMessage ||
+      (typeof triggerPayload === "string"
+        ? triggerPayload
+        : JSON.stringify(triggerPayload ?? {}));
+
     const rawFinalState = resume
       ? await compiled.invoke(
           new Command({ resume: { approved: resume.approved } }),
@@ -145,10 +188,12 @@ export async function runAgentWorkflow(params: {
           {
             messages: [
               ...(memoryEnabled ? toLangChainMessages(history.slice(-20)) : []),
-              new HumanMessage(userMessage),
+              new HumanMessage(initialInputText),
             ],
             lastOutput: "",
             outputs: {},
+            trigger: { type: triggerType, payload: triggerPayload },
+            error: "",
             loopCounts: {},
             supervisorSteps: {},
             routeDecisions: {},
@@ -174,12 +219,44 @@ export async function runAgentWorkflow(params: {
             return typeof last?.content === "string" ? last.content : "";
           })();
 
+    const totalTokens = collectedNodeRuns.reduce(
+      (sum, nr) => sum + (nr.tokens ?? 0),
+      0
+    );
+
+    if (runId) {
+      await finalizeRunRecord({
+        runId,
+        status: interrupted ? "waiting_approval" : "completed",
+        output: content,
+        tokens: totalTokens,
+      });
+    }
+
     return {
+      runId,
       content,
       toolEvents: collectedToolEvents,
       nodeSegments: collectedSegments,
       interrupted,
     };
+  } catch (error) {
+    if (runId) {
+      const msg =
+        error instanceof Error ? error.message : "Workflow execution failed";
+      const totalTokens = collectedNodeRuns.reduce(
+        (sum, nr) => sum + (nr.tokens ?? 0),
+        0
+      );
+      await finalizeRunRecord({
+        runId,
+        status: "failed",
+        output: "",
+        error: msg,
+        tokens: totalTokens,
+      }).catch(() => undefined);
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }

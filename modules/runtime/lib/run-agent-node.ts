@@ -6,8 +6,13 @@ import {
   type BaseMessage,
 } from "@langchain/core/messages";
 import type { StructuredToolInterface } from "@langchain/core/tools";
+import { resolveLlmApiKeyFromCredential } from "@/modules/credentials/lib/resolve";
 import { buildToolsForAgent } from "@/modules/tools/lib/registry";
 import { trimToolOutput } from "@/modules/tools/lib/trim";
+import {
+  evaluateTemplate,
+  type ExpressionScope,
+} from "@/modules/workflows/lib/expressions";
 import type {
   AgentNodeData,
   CanvasNodeType,
@@ -100,7 +105,8 @@ export async function runAgentNode(params: {
   collectedSegments?: MessageNodeSegment[];
   modelFactory?: typeof createChatModel;
   tokenTracker?: TokenTracker;
-}): Promise<{ aiMessage: AIMessage; text: string }> {
+  expressionScope?: ExpressionScope;
+}): Promise<{ aiMessage: AIMessage; text: string; tokensUsed: number }> {
   const {
     nodeId,
     data,
@@ -112,18 +118,22 @@ export async function runAgentNode(params: {
     collectedSegments,
     modelFactory = createChatModel,
     tokenTracker,
+    expressionScope,
   } = params;
 
-  emit?.({
-    type: "node_start",
-    nodeId,
-    label: data.label,
-    nodeType: "agent",
-  });
+  const startTokens = tokenTracker?.usedTokens ?? 0;
+
+  const apiKeyOverride = data.credentialId
+    ? await resolveLlmApiKeyFromCredential({
+        credentialId: data.credentialId,
+        userId,
+      })
+    : undefined;
 
   const chatModel = modelFactory({
     provider: data.provider,
     modelId: data.modelId,
+    apiKeyOverride,
   });
 
   const tools: StructuredToolInterface[] = buildToolsForAgent(data.tools, {
@@ -136,13 +146,19 @@ export async function runAgentNode(params: {
       ? chatModel.bindTools(tools)
       : chatModel;
 
+  const rawInstructions = data.instructions || "You are a helpful assistant.";
+  const resolvedInstructions = expressionScope
+    ? evaluateTemplate(rawInstructions, expressionScope)
+    : rawInstructions;
+
   const workingMessages: BaseMessage[] = [
-    new SystemMessage(data.instructions || "You are a helpful assistant."),
+    new SystemMessage(resolvedInstructions),
     ...messages,
   ];
 
   let toolCallsExecuted = 0;
   let finalText = "";
+  let localTokens = 0;
 
   for (let iteration = 0; iteration <= data.maxToolCalls; iteration++) {
     if (signal?.aborted) {
@@ -153,6 +169,7 @@ export async function runAgentNode(params: {
       (sum, m) => sum + estimateTokens(extractTextContent(m.content)),
       0
     );
+    localTokens += inputTokenEstimate;
     addTokensAndCheckCap(tokenTracker, inputTokenEstimate);
 
     const stream = await runnable.stream(workingMessages, { signal });
@@ -168,7 +185,9 @@ export async function runAgentNode(params: {
       const delta = extractTextContent(chunk.content);
       if (delta) {
         turnText += delta;
-        addTokensAndCheckCap(tokenTracker, Math.max(1, estimateTokens(delta)));
+        const deltaEst = Math.max(1, estimateTokens(delta));
+        localTokens += deltaEst;
+        addTokensAndCheckCap(tokenTracker, deltaEst);
         emit?.({
           type: "token",
           nodeId,
@@ -192,8 +211,13 @@ export async function runAgentNode(params: {
         nodeName: data.label,
         content: finalText,
       });
-      emit?.({ type: "node_end", nodeId, label: data.label });
-      return { aiMessage: new AIMessage(finalText), text: finalText };
+      return {
+        aiMessage: new AIMessage(finalText),
+        text: finalText,
+        tokensUsed: tokenTracker
+          ? tokenTracker.usedTokens - startTokens
+          : localTokens,
+      };
     }
 
     if (toolCallsExecuted >= data.maxToolCalls) {
@@ -205,10 +229,12 @@ export async function runAgentNode(params: {
         nodeName: data.label,
         content: finalText,
       });
-      emit?.({ type: "node_end", nodeId, label: data.label });
       return {
         aiMessage: new AIMessage(finalText),
         text: finalText,
+        tokensUsed: tokenTracker
+          ? tokenTracker.usedTokens - startTokens
+          : localTokens,
       };
     }
 
@@ -285,9 +311,11 @@ export async function runAgentNode(params: {
     nodeName: data.label,
     content: finalText,
   });
-  emit?.({ type: "node_end", nodeId, label: data.label });
   return {
     aiMessage: new AIMessage(finalText),
     text: finalText,
+    tokensUsed: tokenTracker
+      ? tokenTracker.usedTokens - startTokens
+      : localTokens,
   };
 }

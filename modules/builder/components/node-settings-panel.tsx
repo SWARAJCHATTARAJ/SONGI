@@ -20,9 +20,15 @@ import { CustomToolSettings } from "@/modules/builder/components/custom-tool-set
 import { GithubSettings } from "@/modules/builder/components/github-settings";
 import { ModelSelector } from "@/modules/builder/components/model-selector";
 import { ToolPicker } from "@/modules/builder/components/tool-picker";
+import { TriggerSettings } from "@/modules/builder/components/trigger-settings";
+import {
+  ExpressionErrorNote,
+  VariablePicker,
+} from "@/modules/builder/components/variable-picker";
 import { defaultCustomToolConfig } from "@/modules/builder/lib/custom-tool";
 import { TOOLS_CATALOG } from "@/modules/builder/lib/tools-catalog";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
+import { useCredentials } from "@/modules/credentials/hooks/use-credentials";
 import {
   agentNodeDataSchema,
   approvalNodeDataSchema,
@@ -31,6 +37,7 @@ import {
   routerNodeDataSchema,
   supervisorNodeDataSchema,
   toolNodeDataSchema,
+  triggerNodeDataSchema,
 } from "@/modules/workflows/lib/schema";
 
 const DEFAULT_TOOL_MAPPING: Record<string, Record<string, string>> = {
@@ -78,10 +85,15 @@ function SettingsHeader({
 }
 
 export function NodeSettingsPanel() {
+  const agentId = useCanvasStore((s) => s.agentId);
   const nodes = useCanvasStore((s) => s.nodes);
   const selectedNodeId = useCanvasStore((s) => s.selectedNodeId);
   const updateNodeData = useCanvasStore((s) => s.updateNodeData);
   const deleteNode = useCanvasStore((s) => s.deleteNode);
+  const credentialsQuery = useCredentials();
+  const apiKeyCredentials = (credentialsQuery.data ?? []).filter(
+    (c) => c.type === "api_key"
+  );
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId);
 
@@ -122,6 +134,26 @@ export function NodeSettingsPanel() {
           />
         </div>
       </div>
+    );
+  }
+
+  if (selectedNode.type === "trigger") {
+    const parsed = triggerNodeDataSchema.safeParse(selectedNode.data);
+    const data = parsed.success ? parsed.data : triggerNodeDataSchema.parse({});
+
+    return (
+      <ScrollArea className="h-full">
+        <div className="flex flex-col gap-4 p-4">
+          <SettingsHeader
+            title="Trigger node"
+            nodeId={selectedNode.id}
+            onDelete={() => deleteNode(selectedNode.id)}
+          />
+          {agentId && (
+            <TriggerSettings agentId={agentId} data={data} onChange={update} />
+          )}
+        </div>
+      </ScrollArea>
     );
   }
 
@@ -621,8 +653,90 @@ export function NodeSettingsPanel() {
               </div>
             ))}
             <p className="font-mono text-[10px] text-muted-foreground">
-              Use {"{{input}}"}, {"{{lastOutput}}"}, or {"{{outputs.nodeId}}"}.
+              Use {"{{input}}"}, {"{{lastOutput}}"}, {"{{trigger.payload}}"}, or {"{{outputs.nodeId}}"}.
             </p>
+            <VariablePicker
+              nodeId={selectedNode.id}
+              onInsert={(expr) => {
+                const firstKey = mappingEntries[0]?.[0];
+                if (!firstKey) return;
+                update({
+                  inputMapping: {
+                    ...data.inputMapping,
+                    [firstKey]: `${data.inputMapping[firstKey] ?? ""}${expr}`,
+                  },
+                });
+              }}
+            />
+            {mappingEntries.map(([key, val]) => (
+              <ExpressionErrorNote key={`err-${key}`} value={val} />
+            ))}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="tool-retry" className="text-[11px] font-extrabold">
+                Retries
+              </Label>
+              <Input
+                id="tool-retry"
+                type="number"
+                min={0}
+                max={3}
+                value={data.retryCount ?? 0}
+                onChange={(e) => {
+                  const num = Number(e.target.value);
+                  if (Number.isFinite(num) && num >= 0) {
+                    update({ retryCount: Math.min(3, Math.round(num)) });
+                  }
+                }}
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="tool-backoff" className="text-[11px] font-extrabold">
+                Backoff (ms)
+              </Label>
+              <Input
+                id="tool-backoff"
+                type="number"
+                min={100}
+                max={10000}
+                step={100}
+                value={data.retryBackoffMs ?? 500}
+                onChange={(e) => {
+                  const num = Number(e.target.value);
+                  if (Number.isFinite(num) && num >= 100) {
+                    update({
+                      retryBackoffMs: Math.min(10000, Math.round(num)),
+                    });
+                  }
+                }}
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="tool-timeout" className="text-[11px] font-extrabold">
+                Timeout (ms)
+              </Label>
+              <Input
+                id="tool-timeout"
+                type="number"
+                min={1000}
+                max={120000}
+                step={1000}
+                value={data.timeoutMs ?? 15000}
+                onChange={(e) => {
+                  const num = Number(e.target.value);
+                  if (Number.isFinite(num) && num >= 1000) {
+                    update({
+                      timeoutMs: Math.min(120000, Math.round(num)),
+                    });
+                  }
+                }}
+                className="h-8 font-mono text-xs"
+              />
+            </div>
           </div>
 
           {data.toolId.startsWith("github_") && (
@@ -720,6 +834,30 @@ export function NodeSettingsPanel() {
         />
 
         <div className="flex flex-col gap-1.5">
+          <Label className="text-xs font-extrabold">API credential</Label>
+          <Select
+            value={data.credentialId ?? "__env__"}
+            onValueChange={(val) => {
+              update({
+                credentialId: !val || val === "__env__" ? undefined : val,
+              });
+            }}
+          >
+            <SelectTrigger size="sm" className="w-full text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__env__">Server environment (default)</SelectItem>
+              {apiKeyCredentials.map((cred) => (
+                <SelectItem key={cred.id} value={cred.id}>
+                  {cred.name} ({cred.maskedHint})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="agent-instructions" className="text-xs font-extrabold">
             System instructions
           </Label>
@@ -731,6 +869,13 @@ export function NodeSettingsPanel() {
             placeholder="Describe how this friend should help..."
             className="text-xs"
           />
+          <VariablePicker
+            nodeId={selectedNode.id}
+            onInsert={(expr) =>
+              update({ instructions: `${data.instructions}${expr}` })
+            }
+          />
+          <ExpressionErrorNote value={data.instructions} />
         </div>
 
         <div className="flex items-center justify-between rounded-control border-2 border-outline bg-card px-3 py-2.5">
@@ -782,6 +927,47 @@ export function NodeSettingsPanel() {
                 if (Number.isFinite(parsedNum) && parsedNum >= 5000) {
                   update({
                     timeoutMs: Math.min(120000, Math.round(parsedNum)),
+                  });
+                }
+              }}
+              className="h-8 font-mono text-xs"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="agent-retry" className="text-xs font-extrabold">
+              Retries (0–3)
+            </Label>
+            <Input
+              id="agent-retry"
+              type="number"
+              min={0}
+              max={3}
+              value={data.retryCount ?? 0}
+              onChange={(e) => {
+                const parsedNum = Number(e.target.value);
+                if (Number.isFinite(parsedNum) && parsedNum >= 0) {
+                  update({ retryCount: Math.min(3, Math.round(parsedNum)) });
+                }
+              }}
+              className="h-8 font-mono text-xs"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="agent-backoff" className="text-xs font-extrabold">
+              Backoff (ms)
+            </Label>
+            <Input
+              id="agent-backoff"
+              type="number"
+              min={100}
+              max={10000}
+              step={100}
+              value={data.retryBackoffMs ?? 500}
+              onChange={(e) => {
+                const parsedNum = Number(e.target.value);
+                if (Number.isFinite(parsedNum) && parsedNum >= 100) {
+                  update({
+                    retryBackoffMs: Math.min(10000, Math.round(parsedNum)),
                   });
                 }
               }}

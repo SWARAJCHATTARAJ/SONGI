@@ -74,15 +74,27 @@ export const startNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Start"),
 });
 
+export const triggerNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Trigger"),
+  triggerType: z.enum(["webhook", "schedule"]).default("webhook"),
+  cronExpression: z.string().trim().min(1).default("0 9 * * *"),
+  timezone: z.string().trim().min(1).default("Asia/Kolkata"),
+  enabled: z.boolean().default(true),
+});
+export type TriggerNodeData = z.infer<typeof triggerNodeDataSchema>;
+
 export const agentNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Agent"),
   instructions: z.string().default("You are a helpful assistant."),
   provider: llmProviderSchema.default("groq"),
   modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  credentialId: z.string().trim().min(1).optional(),
   tools: z.array(agentToolRefSchema).default([]),
   memoryEnabled: z.boolean().default(false),
   maxToolCalls: z.number().int().min(1).max(20).default(5),
   timeoutMs: z.number().int().min(5000).max(120000).default(60000),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
   github: githubConfigSchema.optional(),
 });
 export type AgentNodeData = z.infer<typeof agentNodeDataSchema>;
@@ -155,6 +167,9 @@ export const toolNodeDataSchema = z.object({
   inputMapping: z.record(z.string(), z.string()).default({ city: "{{input}}" }),
   toolConfig: z.record(z.string(), z.unknown()).default({}),
   github: githubConfigSchema.optional(),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+  timeoutMs: z.number().int().min(1000).max(120000).optional(),
 });
 export type ToolNodeData = z.infer<typeof toolNodeDataSchema>;
 
@@ -174,6 +189,13 @@ export const startCanvasNodeSchema = z.object({
   type: z.literal("start"),
   position: positionSchema,
   data: startNodeDataSchema,
+});
+
+export const triggerCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("trigger"),
+  position: positionSchema,
+  data: triggerNodeDataSchema,
 });
 
 export const agentCanvasNodeSchema = z.object({
@@ -234,6 +256,7 @@ export const approvalCanvasNodeSchema = z.object({
 
 export const canvasNodeSchema = z.discriminatedUnion("type", [
   startCanvasNodeSchema,
+  triggerCanvasNodeSchema,
   agentCanvasNodeSchema,
   endCanvasNodeSchema,
   routerCanvasNodeSchema,

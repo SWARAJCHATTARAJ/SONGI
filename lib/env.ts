@@ -22,6 +22,25 @@ const defaultInt = (fallback: number, min: number, max: number) =>
     z.coerce.number().int().min(min).max(max).default(fallback)
   );
 
+const base64Key32 = () =>
+  z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .trim()
+      .refine(
+        (val) => {
+          try {
+            return Buffer.from(val, "base64").length === 32;
+          } catch {
+            return false;
+          }
+        },
+        { message: "CREDENTIALS_KEY must be base64 encoding of 32 bytes" }
+      )
+      .optional()
+  );
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -49,8 +68,12 @@ const envSchema = z.object({
   NVIDIA_API_KEY: optionalNonEmpty(),
   NVIDIA_BASE_URL: defaultUrl("https://integrate.api.nvidia.com/v1"),
   NVIDIA_MODEL: defaultNonEmpty("meta/llama-3.3-70b-instruct"),
+  CREDENTIALS_KEY: base64Key32(),
+  CRON_SECRET: optionalNonEmpty(),
   RUN_RATE_LIMIT_MAX: defaultInt(20, 1, 1000),
   RUN_RATE_LIMIT_WINDOW_MS: defaultInt(3_600_000, 10_000, 86_400_000),
+  HOOK_RATE_LIMIT_MAX: defaultInt(60, 1, 5000),
+  HOOK_RATE_LIMIT_WINDOW_MS: defaultInt(3_600_000, 10_000, 86_400_000),
   RUN_MAX_NODE_EXECUTIONS: defaultInt(25, 1, 250),
   RUN_MAX_TOKENS: defaultInt(16_000, 500, 200_000),
   RUN_MAX_WALL_TIME_MS: defaultInt(55_000, 5_000, 300_000),

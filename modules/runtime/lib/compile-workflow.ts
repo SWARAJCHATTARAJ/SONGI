@@ -9,12 +9,18 @@ import {
   type BaseCheckpointSaver,
   END,
   interrupt,
+  isGraphInterrupt,
   MessagesAnnotation,
   START,
   StateGraph,
 } from "@langchain/langgraph";
 import { z } from "zod";
 import { buildToolsForAgent } from "@/modules/tools/lib/registry";
+import {
+  evaluateTemplate,
+  evaluateTemplateValue,
+  type ExpressionScope,
+} from "@/modules/workflows/lib/expressions";
 import type {
   CanvasNode,
   CanvasState,
@@ -32,6 +38,7 @@ import {
   type StreamEmitter,
   type TokenTracker,
 } from "./run-agent-node";
+import type { NodeRunInputRecord } from "./run-history";
 import { validateCanvasGraph } from "./validate-graph";
 
 export const WorkflowStateAnnotation = Annotation.Root({
@@ -43,6 +50,14 @@ export const WorkflowStateAnnotation = Annotation.Root({
   outputs: Annotation<Record<string, string>>({
     reducer: (prev, next) => ({ ...prev, ...next }),
     default: () => ({}),
+  }),
+  trigger: Annotation<{ type: string; payload: unknown }>({
+    reducer: (_, next) => next,
+    default: () => ({ type: "chat", payload: {} }),
+  }),
+  error: Annotation<string>({
+    reducer: (_, next) => next,
+    default: () => "",
   }),
   loopCounts: Annotation<Record<string, number>>({
     reducer: (prev, next) => ({ ...prev, ...next }),
@@ -74,6 +89,8 @@ export type CompileWorkflowContext = {
   emit?: StreamEmitter;
   collectedToolEvents: ToolEvent[];
   collectedSegments?: MessageNodeSegment[];
+  collectedNodeRuns?: NodeRunInputRecord[];
+  onNodeRun?: (entry: NodeRunInputRecord) => Promise<void> | void;
   checkpointer?: BaseCheckpointSaver;
   modelFactory?: typeof createChatModel;
   maxNodeExecutions?: number;
@@ -88,6 +105,16 @@ function getLastUserText(messages: BaseMessage[]): string {
     }
   }
   return "";
+}
+
+function buildExpressionScope(state: WorkflowState): ExpressionScope {
+  return {
+    input: getLastUserText(state.messages as BaseMessage[]),
+    lastOutput: state.lastOutput,
+    outputs: state.outputs,
+    trigger: state.trigger,
+    error: state.error,
+  };
 }
 
 function matchRuleCondition(condition: string, text: string): boolean {
@@ -168,10 +195,11 @@ async function runStructuredDecision<T extends z.ZodTypeAny>(params: {
 async function resolveRouterBranch(params: {
   data: RouterNodeData;
   text: string;
+  scope: ExpressionScope;
   modelFactory: typeof createChatModel;
   signal?: AbortSignal;
 }): Promise<string> {
-  const { data, text, modelFactory, signal } = params;
+  const { data, text, scope, modelFactory, signal } = params;
 
   if (data.mode === "rule") {
     for (const route of data.routes) {
@@ -195,12 +223,14 @@ async function resolveRouterBranch(params: {
     .map((r) => `- "${r.label}"${r.condition ? `: ${r.condition}` : ""}`)
     .join("\n");
 
+  const resolvedInst = evaluateTemplate(data.instructions, scope);
+
   const decision = await runStructuredDecision({
     modelFactory,
     provider: data.provider,
     modelId: data.modelId,
     schema: decisionSchema,
-    systemPrompt: `${data.instructions}\nChoose exactly one branch:\n${branchDescriptions}\n- "default": fallback if none match`,
+    systemPrompt: `${resolvedInst}\nChoose exactly one branch:\n${branchDescriptions}\n- "default": fallback if none match`,
     userPrompt: text || "Route this input.",
     signal,
   });
@@ -215,19 +245,6 @@ async function resolveRouterBranch(params: {
   return matched?.id ?? "default";
 }
 
-function resolveTemplateValue(
-  template: string,
-  state: WorkflowState
-): string {
-  const userText = getLastUserText(state.messages as BaseMessage[]);
-  return template
-    .replaceAll("{{input}}", userText)
-    .replaceAll("{{lastOutput}}", state.lastOutput)
-    .replace(/\{\{outputs\.([^}]+)\}\}/g, (_, key: string) => {
-      return state.outputs[key.trim()] ?? "";
-    });
-}
-
 function assertExecutionBudget(
   state: WorkflowState,
   maxNodeExecutions?: number
@@ -239,6 +256,61 @@ function assertExecutionBudget(
     throw new Error(
       `Workflow stopped after reaching the per-run cap of ${maxNodeExecutions} node executions.`
     );
+  }
+}
+
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return;
+  await new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Execution aborted."));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("Execution aborted."));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function runWithTimeout<T>(
+  fn: (nodeSignal: AbortSignal) => Promise<T>,
+  timeoutMs: number | undefined,
+  parentSignal?: AbortSignal
+): Promise<T> {
+  if (!timeoutMs && !parentSignal) {
+    return fn(new AbortController().signal);
+  }
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+  const timer = timeoutMs
+    ? setTimeout(() => controller.abort(), timeoutMs)
+    : undefined;
+
+  try {
+    return await Promise.race([
+      fn(controller.signal),
+      new Promise<never>((_, reject) => {
+        if (controller.signal.aborted) {
+          reject(new Error(`Node timed out after ${timeoutMs}ms.`));
+          return;
+        }
+        controller.signal.addEventListener(
+          "abort",
+          () => reject(new Error(`Node timed out after ${timeoutMs}ms.`)),
+          { once: true }
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    parentSignal?.removeEventListener("abort", onParentAbort);
   }
 }
 
@@ -257,11 +329,13 @@ export function compileWorkflowGraph(
     context.maxTokens !== undefined
       ? { usedTokens: 0, maxTokens: context.maxTokens }
       : undefined;
+
   const nodeMap = new Map<string, CanvasNode>(
     canvas.nodes.map((n) => [n.id, n])
   );
   const supervisorWorkerMap = new Map<string, string[]>();
   const workerToSupervisor = new Map<string, string>();
+  const errorBranchTargets = new Map<string, string>();
 
   for (const edge of canvas.edges) {
     const src = nodeMap.get(edge.source);
@@ -271,6 +345,129 @@ export function compileWorkflowGraph(
       supervisorWorkerMap.set(src.id, list);
       workerToSupervisor.set(edge.target, src.id);
     }
+    if (edge.sourceHandle === "error") {
+      errorBranchTargets.set(edge.source, edge.target);
+    }
+  }
+
+  let executionOrderCounter = 0;
+
+  async function recordAndWrapNode(params: {
+    node: CanvasNode;
+    state: WorkflowState;
+    retryCount?: number;
+    retryBackoffMs?: number;
+    timeoutMs?: number;
+    inputPreview: unknown;
+    fn: (nodeSignal: AbortSignal) => Promise<{
+      update: Partial<typeof WorkflowStateAnnotation.Update>;
+      outputPreview: unknown;
+      tokensUsed?: number;
+    }>;
+  }): Promise<Partial<typeof WorkflowStateAnnotation.Update>> {
+    const {
+      node,
+      state,
+      retryCount = 0,
+      retryBackoffMs = 500,
+      timeoutMs,
+      inputPreview,
+      fn,
+    } = params;
+
+    assertExecutionBudget(state, maxExec);
+    const order = ++executionOrderCounter;
+    const startedAt = Date.now();
+    context.emit?.({
+      type: "node_start",
+      nodeId: node.id,
+      label: node.data.label,
+      nodeType: node.type,
+    });
+
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retryCount; attempt += 1) {
+      if (attempt > 0) {
+        const delay = retryBackoffMs * Math.pow(2, attempt - 1);
+        await sleepWithAbort(delay, context.signal);
+      }
+
+      try {
+        const result = await runWithTimeout(fn, timeoutMs, context.signal);
+        const durationMs = Date.now() - startedAt;
+        const nodeRunEntry: NodeRunInputRecord = {
+          nodeId: node.id,
+          nodeName: node.data.label,
+          nodeType: node.type,
+          status: "completed",
+          input: inputPreview,
+          output: result.outputPreview,
+          durationMs,
+          tokens: result.tokensUsed ?? 0,
+          order,
+        };
+        context.collectedNodeRuns?.push(nodeRunEntry);
+        await context.onNodeRun?.(nodeRunEntry);
+
+        context.emit?.({
+          type: "node_end",
+          nodeId: node.id,
+          label: node.data.label,
+        });
+
+        return {
+          ...result.update,
+          routeDecisions: {
+            ...(result.update.routeDecisions ?? {}),
+            ...(errorBranchTargets.has(node.id)
+              ? { [`${node.id}:outcome`]: "ok" }
+              : {}),
+          },
+          nodeExecutions: 1,
+        };
+      } catch (err) {
+        if (isGraphInterrupt(err)) {
+          throw err;
+        }
+        lastError = err;
+      }
+    }
+
+    const errMsg =
+      lastError instanceof Error ? lastError.message : "Node execution failed.";
+    const durationMs = Date.now() - startedAt;
+    const failedEntry: NodeRunInputRecord = {
+      nodeId: node.id,
+      nodeName: node.data.label,
+      nodeType: node.type,
+      status: "failed",
+      input: inputPreview,
+      output: "",
+      error: errMsg,
+      durationMs,
+      tokens: 0,
+      order,
+    };
+    context.collectedNodeRuns?.push(failedEntry);
+    await context.onNodeRun?.(failedEntry);
+
+    context.emit?.({
+      type: "node_end",
+      nodeId: node.id,
+      label: node.data.label,
+    });
+
+    if (errorBranchTargets.has(node.id)) {
+      return {
+        error: errMsg,
+        lastOutput: errMsg,
+        outputs: { [node.id]: errMsg },
+        routeDecisions: { [`${node.id}:outcome`]: "error" },
+        nodeExecutions: 1,
+      };
+    }
+
+    throw new Error(`Node "${node.data.label}" failed: ${errMsg}`);
   }
 
   const graph = new StateGraph<
@@ -282,404 +479,441 @@ export function compileWorkflowGraph(
 
   for (const node of canvas.nodes) {
     if (node.type === "start") {
-      graph.addNode(node.id, async (state) => {
-        assertExecutionBudget(state, maxExec);
-        context.emit?.({
-          type: "node_start",
-          nodeId: node.id,
-          label: node.data.label,
-          nodeType: "start",
-        });
-        const inputText = getLastUserText(state.messages as BaseMessage[]);
-        context.emit?.({
-          type: "node_end",
-          nodeId: node.id,
-          label: node.data.label,
-        });
-        return {
-          outputs: { [node.id]: inputText },
-          nodeExecutions: 1,
-        };
-      });
+      graph.addNode(node.id, async (state) =>
+        recordAndWrapNode({
+          node,
+          state,
+          inputPreview: getLastUserText(state.messages as BaseMessage[]),
+          fn: async () => {
+            const inputText = getLastUserText(state.messages as BaseMessage[]);
+            return {
+              update: { outputs: { [node.id]: inputText } },
+              outputPreview: inputText,
+            };
+          },
+        })
+      );
+    } else if (node.type === "trigger") {
+      graph.addNode(node.id, async (state) =>
+        recordAndWrapNode({
+          node,
+          state,
+          inputPreview: state.trigger.payload,
+          fn: async () => {
+            const payloadStr =
+              typeof state.trigger.payload === "string"
+                ? state.trigger.payload
+                : JSON.stringify(state.trigger.payload ?? {});
+            return {
+              update: {
+                lastOutput: payloadStr,
+                outputs: { [node.id]: payloadStr },
+              },
+              outputPreview: payloadStr,
+            };
+          },
+        })
+      );
     } else if (node.type === "end") {
-      graph.addNode(node.id, async (state) => {
-        assertExecutionBudget(state, maxExec);
-        context.emit?.({
-          type: "node_start",
-          nodeId: node.id,
-          label: node.data.label,
-          nodeType: "end",
-        });
-        context.emit?.({
-          type: "node_end",
-          nodeId: node.id,
-          label: node.data.label,
-        });
-        return {
-          lastOutput: state.lastOutput,
-          nodeExecutions: 1,
-        };
-      });
+      graph.addNode(node.id, async (state) =>
+        recordAndWrapNode({
+          node,
+          state,
+          inputPreview: state.lastOutput,
+          fn: async () => ({
+            update: { lastOutput: state.lastOutput },
+            outputPreview: state.lastOutput,
+          }),
+        })
+      );
     } else if (node.type === "agent") {
       const agentData = node.data;
-      graph.addNode(node.id, async (state) => {
-        assertExecutionBudget(state, maxExec);
-        const result = await runAgentNode({
-          nodeId: node.id,
-          data: agentData,
-          messages: state.messages as BaseMessage[],
-          userId: context.userId,
-          signal: context.signal,
-          emit: context.emit,
-          collectedToolEvents: context.collectedToolEvents,
-          collectedSegments: context.collectedSegments,
-          modelFactory,
-          tokenTracker,
-        });
+      graph.addNode(node.id, async (state) =>
+        recordAndWrapNode({
+          node,
+          state,
+          retryCount: agentData.retryCount,
+          retryBackoffMs: agentData.retryBackoffMs,
+          timeoutMs: agentData.timeoutMs,
+          inputPreview:
+            state.lastOutput || getLastUserText(state.messages as BaseMessage[]),
+          fn: async (nodeSignal) => {
+            const result = await runAgentNode({
+              nodeId: node.id,
+              data: agentData,
+              messages: state.messages as BaseMessage[],
+              userId: context.userId,
+              signal: nodeSignal,
+              emit: context.emit,
+              collectedToolEvents: context.collectedToolEvents,
+              collectedSegments: context.collectedSegments,
+              modelFactory,
+              tokenTracker,
+              expressionScope: buildExpressionScope(state),
+            });
 
-        return {
-          messages: [result.aiMessage],
-          lastOutput: result.text,
-          outputs: { [node.id]: result.text },
-          nodeExecutions: 1,
-        };
-      });
+            return {
+              update: {
+                messages: [result.aiMessage],
+                lastOutput: result.text,
+                outputs: { [node.id]: result.text },
+              },
+              outputPreview: result.text,
+              tokensUsed: result.tokensUsed,
+            };
+          },
+        })
+      );
     } else if (node.type === "router") {
       const routerData = node.data;
-      graph.addNode(node.id, async (state) => {
-        assertExecutionBudget(state, maxExec);
-        context.emit?.({
-          type: "node_start",
-          nodeId: node.id,
-          label: routerData.label,
-          nodeType: "router",
-        });
+      graph.addNode(node.id, async (state) =>
+        recordAndWrapNode({
+          node,
+          state,
+          inputPreview:
+            state.lastOutput || getLastUserText(state.messages as BaseMessage[]),
+          fn: async (nodeSignal) => {
+            const currentCount = state.loopCounts[node.id] ?? 0;
+            let chosen = "default";
 
-        const currentCount = state.loopCounts[node.id] ?? 0;
-        let chosen = "default";
+            if (currentCount < routerData.maxIterations) {
+              const textToRoute =
+                state.lastOutput ||
+                getLastUserText(state.messages as BaseMessage[]);
+              chosen = await resolveRouterBranch({
+                data: routerData,
+                text: textToRoute,
+                scope: buildExpressionScope(state),
+                modelFactory,
+                signal: nodeSignal,
+              });
+            }
 
-        if (currentCount < routerData.maxIterations) {
-          const textToRoute =
-            state.lastOutput || getLastUserText(state.messages as BaseMessage[]);
-          chosen = await resolveRouterBranch({
-            data: routerData,
-            text: textToRoute,
-            modelFactory,
-            signal: context.signal,
-          });
-        }
-
-        context.emit?.({
-          type: "node_end",
-          nodeId: node.id,
-          label: routerData.label,
-        });
-
-        return {
-          routeDecisions: { [node.id]: chosen },
-          loopCounts: { [node.id]: currentCount + 1 },
-          outputs: { [node.id]: chosen },
-          nodeExecutions: 1,
-        };
-      });
+            return {
+              update: {
+                routeDecisions: { [node.id]: chosen },
+                loopCounts: { [node.id]: currentCount + 1 },
+                outputs: { [node.id]: chosen },
+              },
+              outputPreview: chosen,
+            };
+          },
+        })
+      );
     } else if (node.type === "supervisor") {
       const supData = node.data;
       const workerIds = supervisorWorkerMap.get(node.id) ?? [];
-      graph.addNode(node.id, async (state) => {
-        assertExecutionBudget(state, maxExec);
-        context.emit?.({
-          type: "node_start",
-          nodeId: node.id,
-          label: supData.label,
-          nodeType: "supervisor",
-        });
+      graph.addNode(node.id, async (state) =>
+        recordAndWrapNode({
+          node,
+          state,
+          inputPreview: getLastUserText(state.messages as BaseMessage[]),
+          fn: async (nodeSignal) => {
+            const currentStep = state.supervisorSteps[node.id] ?? 0;
+            let nextTarget = "__done__";
+            let directiveMessage: HumanMessage | null = null;
 
-        const currentStep = state.supervisorSteps[node.id] ?? 0;
-        let nextTarget = "__done__";
-        let directiveMessage: HumanMessage | null = null;
-
-        if (currentStep < supData.maxSteps && workerIds.length > 0) {
-          const workers = workerIds
-            .map((wid) => nodeMap.get(wid))
-            .filter(
-              (n): n is Extract<CanvasNode, { type: "agent" }> =>
-                n?.type === "agent"
-            );
-
-          const workerChoices: [string, ...string[]] = [
-            "FINISH",
-            ...workers.map((w) => w.data.label),
-          ];
-
-          const decisionSchema = z.object({
-            next: z.enum(workerChoices),
-            instruction: z.string().optional().default(""),
-          });
-
-          const workerRoster = workers
-            .map((w) => `- ${w.data.label}: ${w.data.instructions}`)
-            .join("\n");
-
-          const outputsSummary = workers
-            .map((w) =>
-              state.outputs[w.id]
-                ? `[${w.data.label} output]: ${state.outputs[w.id]}`
-                : ""
-            )
-            .filter(Boolean)
-            .join("\n\n");
-
-          const userTask = getLastUserText(state.messages as BaseMessage[]);
-          const decision = await runStructuredDecision({
-            modelFactory,
-            provider: supData.provider,
-            modelId: supData.modelId,
-            schema: decisionSchema,
-            systemPrompt: `${supData.instructions}\n\nAvailable workers:\n${workerRoster}\n\nChoose the next worker to act, or "FINISH" when the task is complete.`,
-            userPrompt: `User task: ${userTask}\n\nCompleted work so far:\n${outputsSummary || "(none yet)"}\n\nSteps taken: ${currentStep}/${supData.maxSteps}`,
-            signal: context.signal,
-          });
-
-          if (decision && decision.next !== "FINISH") {
-            const matchedWorker = workers.find(
-              (w) => w.data.label.toLowerCase() === decision.next.toLowerCase()
-            );
-            if (matchedWorker) {
-              nextTarget = matchedWorker.id;
-              if (decision.instruction?.trim()) {
-                directiveMessage = new HumanMessage(
-                  `[Supervisor -> ${matchedWorker.data.label}]: ${decision.instruction.trim()}`
+            if (currentStep < supData.maxSteps && workerIds.length > 0) {
+              const workers = workerIds
+                .map((wid) => nodeMap.get(wid))
+                .filter(
+                  (n): n is Extract<CanvasNode, { type: "agent" }> =>
+                    n?.type === "agent"
                 );
+
+              const workerChoices: [string, ...string[]] = [
+                "FINISH",
+                ...workers.map((w) => w.data.label),
+              ];
+
+              const decisionSchema = z.object({
+                next: z.enum(workerChoices),
+                instruction: z.string().optional().default(""),
+              });
+
+              const workerRoster = workers
+                .map((w) => `- ${w.data.label}: ${w.data.instructions}`)
+                .join("\n");
+
+              const outputsSummary = workers
+                .map((w) =>
+                  state.outputs[w.id]
+                    ? `[${w.data.label} output]: ${state.outputs[w.id]}`
+                    : ""
+                )
+                .filter(Boolean)
+                .join("\n\n");
+
+              const userTask = getLastUserText(state.messages as BaseMessage[]);
+              const resolvedInst = evaluateTemplate(
+                supData.instructions,
+                buildExpressionScope(state)
+              );
+
+              const decision = await runStructuredDecision({
+                modelFactory,
+                provider: supData.provider,
+                modelId: supData.modelId,
+                schema: decisionSchema,
+                systemPrompt: `${resolvedInst}\n\nAvailable workers:\n${workerRoster}\n\nChoose the next worker to act, or "FINISH" when the task is complete.`,
+                userPrompt: `User task: ${userTask}\n\nCompleted work so far:\n${outputsSummary || "(none yet)"}\n\nSteps taken: ${currentStep}/${supData.maxSteps}`,
+                signal: nodeSignal,
+              });
+
+              if (decision && decision.next !== "FINISH") {
+                const matchedWorker = workers.find(
+                  (w) =>
+                    w.data.label.toLowerCase() === decision.next.toLowerCase()
+                );
+                if (matchedWorker) {
+                  nextTarget = matchedWorker.id;
+                  if (decision.instruction?.trim()) {
+                    directiveMessage = new HumanMessage(
+                      `[Supervisor -> ${matchedWorker.data.label}]: ${decision.instruction.trim()}`
+                    );
+                  }
+                }
               }
             }
-          }
-        }
 
-        context.emit?.({
-          type: "node_end",
-          nodeId: node.id,
-          label: supData.label,
-        });
-
-        return {
-          ...(directiveMessage ? { messages: [directiveMessage] } : {}),
-          routeDecisions: { [node.id]: nextTarget },
-          supervisorSteps: { [node.id]: currentStep + 1 },
-          nodeExecutions: 1,
-        };
-      });
+            return {
+              update: {
+                ...(directiveMessage ? { messages: [directiveMessage] } : {}),
+                routeDecisions: { [node.id]: nextTarget },
+                supervisorSteps: { [node.id]: currentStep + 1 },
+              },
+              outputPreview: nextTarget,
+            };
+          },
+        })
+      );
     } else if (node.type === "merge") {
       const mergeData = node.data;
       const incomingSources = canvas.edges
         .filter((e) => e.target === node.id)
         .map((e) => e.source);
 
-      graph.addNode(node.id, async (state) => {
-        assertExecutionBudget(state, maxExec);
-        context.emit?.({
-          type: "node_start",
-          nodeId: node.id,
-          label: mergeData.label,
-          nodeType: "merge",
-        });
+      graph.addNode(node.id, async (state) =>
+        recordAndWrapNode({
+          node,
+          state,
+          inputPreview: incomingSources.map((s) => state.outputs[s] ?? ""),
+          fn: async (nodeSignal) => {
+            const parts = incomingSources
+              .map((srcId) => {
+                const srcNode = nodeMap.get(srcId);
+                const val = state.outputs[srcId];
+                if (!val) return "";
+                const title = srcNode?.data.label ?? srcId;
+                return `### ${title}\n${val}`;
+              })
+              .filter(Boolean);
 
-        const parts = incomingSources
-          .map((srcId) => {
-            const srcNode = nodeMap.get(srcId);
-            const val = state.outputs[srcId];
-            if (!val) return "";
-            const title = srcNode?.data.label ?? srcId;
-            return `### ${title}\n${val}`;
-          })
-          .filter(Boolean);
+            let mergedText = parts.join("\n\n");
+            let tokensUsed = 0;
 
-        let mergedText = parts.join("\n\n");
-
-        if (mergeData.mode === "summarize" && parts.length > 0) {
-          const model = modelFactory({
-            provider: mergeData.provider,
-            modelId: mergeData.modelId,
-          });
-          const stream = await model.stream(
-            [
-              new SystemMessage(mergeData.instructions),
-              new HumanMessage(mergedText),
-            ],
-            { signal: context.signal }
-          );
-          let summary = "";
-          addTokensAndCheckCap(tokenTracker, estimateTokens(mergedText));
-          for await (const chunk of stream) {
-            const delta = extractTextContent(chunk.content);
-            if (delta) {
-              summary += delta;
-              addTokensAndCheckCap(
-                tokenTracker,
-                Math.max(1, estimateTokens(delta))
+            if (mergeData.mode === "summarize" && parts.length > 0) {
+              const model = modelFactory({
+                provider: mergeData.provider,
+                modelId: mergeData.modelId,
+              });
+              const resolvedInst = evaluateTemplate(
+                mergeData.instructions,
+                buildExpressionScope(state)
               );
+              const stream = await model.stream(
+                [
+                  new SystemMessage(resolvedInst),
+                  new HumanMessage(mergedText),
+                ],
+                { signal: nodeSignal }
+              );
+              let summary = "";
+              const inTokens = estimateTokens(mergedText);
+              tokensUsed += inTokens;
+              addTokensAndCheckCap(tokenTracker, inTokens);
+              for await (const chunk of stream) {
+                const delta = extractTextContent(chunk.content);
+                if (delta) {
+                  summary += delta;
+                  const dt = Math.max(1, estimateTokens(delta));
+                  tokensUsed += dt;
+                  addTokensAndCheckCap(tokenTracker, dt);
+                  context.emit?.({
+                    type: "token",
+                    nodeId: node.id,
+                    nodeName: mergeData.label,
+                    delta,
+                  });
+                }
+              }
+              mergedText = summary || mergedText;
+            } else if (mergedText) {
               context.emit?.({
                 type: "token",
                 nodeId: node.id,
                 nodeName: mergeData.label,
-                delta,
+                delta: mergedText,
               });
             }
-          }
-          mergedText = summary || mergedText;
-        } else if (mergedText) {
-          context.emit?.({
-            type: "token",
-            nodeId: node.id,
-            nodeName: mergeData.label,
-            delta: mergedText,
-          });
-        }
 
-        context.collectedSegments?.push({
-          nodeId: node.id,
-          nodeName: mergeData.label,
-          content: mergedText,
-        });
-        context.emit?.({
-          type: "node_end",
-          nodeId: node.id,
-          label: mergeData.label,
-        });
+            context.collectedSegments?.push({
+              nodeId: node.id,
+              nodeName: mergeData.label,
+              content: mergedText,
+            });
 
-        return {
-          messages: [new AIMessage(mergedText)],
-          lastOutput: mergedText,
-          outputs: { [node.id]: mergedText },
-          nodeExecutions: 1,
-        };
-      });
+            return {
+              update: {
+                messages: [new AIMessage(mergedText)],
+                lastOutput: mergedText,
+                outputs: { [node.id]: mergedText },
+              },
+              outputPreview: mergedText,
+              tokensUsed,
+            };
+          },
+        })
+      );
     } else if (node.type === "loop") {
       const loopData = node.data;
-      graph.addNode(node.id, async (state) => {
-        assertExecutionBudget(state, maxExec);
-        context.emit?.({
-          type: "node_start",
-          nodeId: node.id,
-          label: loopData.label,
-          nodeType: "loop",
-        });
+      graph.addNode(node.id, async (state) =>
+        recordAndWrapNode({
+          node,
+          state,
+          inputPreview: state.lastOutput,
+          fn: async () => {
+            const count = state.loopCounts[node.id] ?? 0;
+            const exitCond = loopData.exitCondition.trim();
+            const shouldExitEarly =
+              exitCond.length > 0 &&
+              count > 0 &&
+              state.lastOutput.toLowerCase().includes(exitCond.toLowerCase());
 
-        const count = state.loopCounts[node.id] ?? 0;
-        const exitCond = loopData.exitCondition.trim();
-        const shouldExitEarly =
-          exitCond.length > 0 &&
-          count > 0 &&
-          state.lastOutput.toLowerCase().includes(exitCond.toLowerCase());
+            const decision =
+              !shouldExitEarly && count < loopData.maxIterations
+                ? "body"
+                : "done";
 
-        const decision =
-          !shouldExitEarly && count < loopData.maxIterations ? "body" : "done";
-
-        context.emit?.({
-          type: "node_end",
-          nodeId: node.id,
-          label: loopData.label,
-        });
-
-        return {
-          routeDecisions: { [node.id]: decision },
-          loopCounts: {
-            [node.id]: decision === "body" ? count + 1 : count,
+            return {
+              update: {
+                routeDecisions: { [node.id]: decision },
+                loopCounts: {
+                  [node.id]: decision === "body" ? count + 1 : count,
+                },
+              },
+              outputPreview: decision,
+            };
           },
-          nodeExecutions: 1,
-        };
-      });
+        })
+      );
     } else if (node.type === "tool") {
       const toolData = node.data;
       graph.addNode(node.id, async (state) => {
-        assertExecutionBudget(state, maxExec);
-        context.emit?.({
-          type: "node_start",
-          nodeId: node.id,
-          label: toolData.label,
-          nodeType: "tool",
-        });
-
-        const built = buildToolsForAgent(
-          [{ toolId: toolData.toolId, config: toolData.toolConfig }],
-          {
-            userId: context.userId,
-            githubConfig: toolData.github,
-          }
-        );
-        const toolInstance = built[0];
+        const scope = buildExpressionScope(state);
         const resolvedArgs: Record<string, unknown> = {};
         for (const [k, rawTmpl] of Object.entries(toolData.inputMapping)) {
-          resolvedArgs[k] = resolveTemplateValue(rawTmpl, state);
+          resolvedArgs[k] = evaluateTemplateValue(rawTmpl, scope);
         }
 
-        const startedAt = new Date();
-        const callId = `${node.id}-${toolData.toolId}-${startedAt.getTime()}`;
-        const runningEvent: ToolEvent = {
-          id: callId,
-          nodeId: node.id,
-          nodeName: toolData.label,
-          toolName: toolInstance?.name ?? toolData.toolId,
-          status: "running",
-          input: resolvedArgs,
-          startedAt: startedAt.toISOString(),
-        };
-        context.emit?.({ type: "tool_start", event: runningEvent });
-
-        let outputStr = "";
-        let status: "completed" | "error" = "completed";
-        let errorMsg: string | undefined;
-
-        if (!toolInstance) {
-          status = "error";
-          errorMsg = `Tool "${toolData.toolId}" is unavailable.`;
-          outputStr = errorMsg;
-        } else {
-          try {
-            const rawResult = await toolInstance.invoke(resolvedArgs, {
-              signal: context.signal,
-            });
-            outputStr = formatToolResult(rawResult);
-            if (/error:/i.test(outputStr.slice(0, 60))) {
-              status = "error";
-              errorMsg = outputStr;
+        return recordAndWrapNode({
+          node,
+          state,
+          retryCount: toolData.retryCount,
+          retryBackoffMs: toolData.retryBackoffMs,
+          timeoutMs: toolData.timeoutMs,
+          inputPreview: resolvedArgs,
+          fn: async (nodeSignal) => {
+            const built = buildToolsForAgent(
+              [{ toolId: toolData.toolId, config: toolData.toolConfig }],
+              {
+                userId: context.userId,
+                githubConfig: toolData.github,
+              }
+            );
+            const toolInstance = built[0];
+            if (!toolInstance) {
+              throw new Error(`Tool "${toolData.toolId}" is unavailable.`);
             }
-          } catch (error) {
-            status = "error";
-            errorMsg =
-              error instanceof Error ? error.message : "Tool execution failed.";
-            outputStr = `Tool error: ${errorMsg}`;
-          }
-        }
 
-        const finishedAt = new Date();
-        const completedEvent: ToolEvent = {
-          ...runningEvent,
-          status,
-          output: outputStr,
-          error: errorMsg,
-          finishedAt: finishedAt.toISOString(),
-          durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
-        };
-        context.collectedToolEvents.push(completedEvent);
-        context.emit?.({ type: "tool_end", event: completedEvent });
+            const startedAt = new Date();
+            const callId = `${node.id}-${toolData.toolId}-${startedAt.getTime()}`;
+            const runningEvent: ToolEvent = {
+              id: callId,
+              nodeId: node.id,
+              nodeName: toolData.label,
+              toolName: toolInstance.name,
+              status: "running",
+              input: resolvedArgs,
+              startedAt: startedAt.toISOString(),
+            };
+            context.emit?.({ type: "tool_start", event: runningEvent });
 
-        context.emit?.({
-          type: "node_end",
-          nodeId: node.id,
-          label: toolData.label,
+            try {
+              const rawResult = await toolInstance.invoke(resolvedArgs, {
+                signal: nodeSignal,
+              });
+              const outputStr = formatToolResult(rawResult);
+              const isToolErr = /^(Tool error:|Calculator error:|Read webpage error:|Custom HTTP error|Web search error:|Weather error:)/i.test(
+                outputStr.trim()
+              );
+
+              const finishedAt = new Date();
+              const completedEvent: ToolEvent = {
+                ...runningEvent,
+                status: isToolErr ? "error" : "completed",
+                output: outputStr,
+                error: isToolErr ? outputStr : undefined,
+                finishedAt: finishedAt.toISOString(),
+                durationMs: Math.max(
+                  0,
+                  finishedAt.getTime() - startedAt.getTime()
+                ),
+              };
+              context.collectedToolEvents.push(completedEvent);
+              context.emit?.({ type: "tool_end", event: completedEvent });
+
+              if (isToolErr) {
+                throw new Error(outputStr);
+              }
+
+              return {
+                update: {
+                  messages: [new AIMessage(outputStr)],
+                  lastOutput: outputStr,
+                  outputs: { [node.id]: outputStr },
+                },
+                outputPreview: outputStr,
+              };
+            } catch (error) {
+              const msg =
+                error instanceof Error
+                  ? error.message
+                  : "Tool execution failed.";
+              const finishedAt = new Date();
+              const failedEvent: ToolEvent = {
+                ...runningEvent,
+                status: "error",
+                output: msg,
+                error: msg,
+                finishedAt: finishedAt.toISOString(),
+                durationMs: Math.max(
+                  0,
+                  finishedAt.getTime() - startedAt.getTime()
+                ),
+              };
+              context.collectedToolEvents.push(failedEvent);
+              context.emit?.({ type: "tool_end", event: failedEvent });
+              throw error;
+            }
+          },
         });
-
-        return {
-          messages: [new AIMessage(outputStr)],
-          lastOutput: outputStr,
-          outputs: { [node.id]: outputStr },
-          nodeExecutions: 1,
-        };
       });
     } else if (node.type === "approval") {
       const approvalData = node.data;
       graph.addNode(node.id, async (state) => {
         assertExecutionBudget(state, maxExec);
+        const order = ++executionOrderCounter;
         context.emit?.({
           type: "node_start",
           nodeId: node.id,
@@ -687,13 +921,18 @@ export function compileWorkflowGraph(
           nodeType: "approval",
         });
 
+        const promptText = evaluateTemplate(
+          approvalData.prompt,
+          buildExpressionScope(state)
+        );
+
         const resumeValue = interrupt<
           { nodeId: string; label: string; prompt: string; lastOutput: string },
           { approved?: boolean } | boolean
         >({
           nodeId: node.id,
           label: approvalData.label,
-          prompt: approvalData.prompt,
+          prompt: promptText,
           lastOutput: state.lastOutput,
         });
 
@@ -704,6 +943,20 @@ export function compileWorkflowGraph(
         const decision: "approved" | "rejected" = approved
           ? "approved"
           : "rejected";
+
+        const entry: NodeRunInputRecord = {
+          nodeId: node.id,
+          nodeName: approvalData.label,
+          nodeType: "approval",
+          status: "completed",
+          input: promptText,
+          output: decision,
+          durationMs: 0,
+          tokens: 0,
+          order,
+        };
+        context.collectedNodeRuns?.push(entry);
+        await context.onNodeRun?.(entry);
 
         context.emit?.({
           type: "node_end",
@@ -807,9 +1060,37 @@ export function compileWorkflowGraph(
       continue;
     }
 
-    // Standard nodes (start, agent, merge, tool)
-    for (const edge of out) {
-      graph.addEdge(edge.source, edge.target);
+    // Standard nodes (start, trigger, agent, merge, tool) with optional error branch
+    const errorEdge = out.find((e) => e.sourceHandle === "error");
+    const normalEdges = out.filter((e) => e.sourceHandle !== "error");
+
+    if (errorEdge) {
+      const okTargets = normalEdges.map((e) => e.target);
+      if (okTargets.length <= 1) {
+        const branchMap: Record<string, string> = {
+          ok: okTargets[0] ?? END,
+          error: errorEdge.target,
+        };
+        graph.addConditionalEdges(
+          node.id,
+          (state) => state.routeDecisions[`${node.id}:outcome`] ?? "ok",
+          branchMap
+        );
+      } else {
+        // Fan-out on success via conditional list or fallback to direct edges
+        graph.addConditionalEdges(
+          node.id,
+          (state) => {
+            const outcome = state.routeDecisions[`${node.id}:outcome`] ?? "ok";
+            return outcome === "error" ? [errorEdge.target] : okTargets;
+          },
+          [...okTargets, errorEdge.target]
+        );
+      }
+    } else {
+      for (const edge of normalEdges) {
+        graph.addEdge(edge.source, edge.target);
+      }
     }
 
     // Supervisor workers automatically loop back to their supervisor
