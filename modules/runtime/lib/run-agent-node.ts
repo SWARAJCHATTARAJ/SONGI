@@ -1,6 +1,7 @@
 import {
   AIMessage,
   AIMessageChunk,
+  HumanMessage,
   SystemMessage,
   ToolMessage,
   type BaseMessage,
@@ -94,6 +95,66 @@ export function formatToolResult(raw: unknown): string {
   }
 }
 
+export async function prepareMemoryMessages(params: {
+  messages: BaseMessage[];
+  data: AgentNodeData;
+  summarize?: (text: string) => Promise<string>;
+}): Promise<BaseMessage[]> {
+  const mode =
+    params.data.memoryMode ?? (params.data.memoryEnabled ? "last_n" : "none");
+  const windowSize = Math.max(2, Math.min(50, params.data.memoryWindowSize ?? 10));
+
+  const memoryMsgs = params.messages.filter(
+    (m) => Boolean(m.additional_kwargs?.fromMemory)
+  );
+  const currentMsgs = params.messages.filter(
+    (m) => !m.additional_kwargs?.fromMemory
+  );
+
+  if (mode === "none") {
+    return currentMsgs.length > 0 ? currentMsgs : params.messages.slice(-1);
+  }
+
+  if (mode === "last_n") {
+    const trimmed = memoryMsgs.slice(-windowSize);
+    return [...trimmed, ...currentMsgs];
+  }
+
+  // mode === "summary"
+  if (memoryMsgs.length <= windowSize) {
+    return [...memoryMsgs, ...currentMsgs];
+  }
+
+  const keepRecentCount = Math.min(4, Math.max(2, Math.floor(windowSize / 2)));
+  const older = memoryMsgs.slice(0, memoryMsgs.length - keepRecentCount);
+  const recent = memoryMsgs.slice(-keepRecentCount);
+
+  const transcript = older
+    .map((m) => {
+      const role = m.getType() === "ai" ? "Assistant" : "User";
+      return `${role}: ${extractTextContent(m.content).slice(0, 400)}`;
+    })
+    .join("\n");
+
+  let summaryText = "";
+  if (params.summarize) {
+    try {
+      summaryText = (await params.summarize(transcript)).trim();
+    } catch {
+      summaryText = "";
+    }
+  }
+  if (!summaryText) {
+    summaryText = transcript.slice(0, 1200);
+  }
+
+  return [
+    new SystemMessage(`Earlier conversation summary:\n${summaryText}`),
+    ...recent,
+    ...currentMsgs,
+  ];
+}
+
 export async function runAgentNode(params: {
   nodeId: string;
   data: AgentNodeData;
@@ -151,9 +212,26 @@ export async function runAgentNode(params: {
     ? evaluateTemplate(rawInstructions, expressionScope)
     : rawInstructions;
 
+  const memoryPrepared = await prepareMemoryMessages({
+    messages,
+    data,
+    summarize: async (transcript) => {
+      const res = await chatModel.invoke(
+        [
+          new SystemMessage(
+            "Summarize this earlier conversation briefly in 3-5 factual bullet points."
+          ),
+          new HumanMessage(transcript),
+        ],
+        { signal }
+      );
+      return extractTextContent(res.content);
+    },
+  });
+
   const workingMessages: BaseMessage[] = [
     new SystemMessage(resolvedInstructions),
-    ...messages,
+    ...memoryPrepared,
   ];
 
   let toolCallsExecuted = 0;

@@ -34,6 +34,12 @@ export const TOOLS_CATALOG: ToolCatalogItem[] = [
     category: "utility",
   },
   {
+    id: "search_knowledge",
+    name: "Search Knowledge",
+    description: "Search your uploaded Knowledge Base documents (RAG).",
+    category: "search",
+  },
+  {
     id: "github_read_file",
     name: "GitHub: Read File",
     description: "Read a file from a GitHub repository.",

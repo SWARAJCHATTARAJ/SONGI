@@ -23,6 +23,8 @@ export type AgentDto = {
   starterPrompts: StarterPrompts;
   draftDefinition: AgentDefinition;
   canvas: CanvasState;
+  publishedCanvas: CanvasState | null;
+  publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -56,6 +58,9 @@ export function parseAgentRecord(row: Agent): AgentDto {
     ? parsedDef.data
     : agentDefinitionSchema.parse({});
   const canvas = ensureCanvasState(row.canvas, draftDefinition);
+  const publishedCanvas = row.publishedCanvas
+    ? ensureCanvasState(row.publishedCanvas, draftDefinition)
+    : null;
 
   return {
     id: row.id,
@@ -68,6 +73,8 @@ export function parseAgentRecord(row: Agent): AgentDto {
     starterPrompts,
     draftDefinition,
     canvas,
+    publishedCanvas,
+    publishedAt: row.publishedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

@@ -92,6 +92,27 @@ function validateNodeExpressions(node: CanvasNode, errors: string[]): void {
     fieldsToCheck.push({ name: "instructions", value: node.data.instructions });
   } else if (node.type === "merge") {
     fieldsToCheck.push({ name: "instructions", value: node.data.instructions });
+  } else if (node.type === "knowledge") {
+    fieldsToCheck.push({ name: "query", value: node.data.queryTemplate });
+  } else if (node.type === "slack") {
+    fieldsToCheck.push({ name: "channel", value: node.data.channel });
+    fieldsToCheck.push({ name: "message", value: node.data.messageTemplate });
+  } else if (node.type === "email") {
+    fieldsToCheck.push({ name: "to", value: node.data.toTemplate });
+    fieldsToCheck.push({ name: "subject", value: node.data.subjectTemplate });
+    fieldsToCheck.push({ name: "body", value: node.data.bodyTemplate });
+  } else if (node.type === "sheets") {
+    fieldsToCheck.push({ name: "spreadsheetId", value: node.data.spreadsheetId });
+    fieldsToCheck.push({ name: "range", value: node.data.range });
+    fieldsToCheck.push({ name: "values", value: node.data.valuesTemplate });
+  } else if (node.type === "http_request") {
+    fieldsToCheck.push({ name: "url", value: node.data.urlTemplate });
+    fieldsToCheck.push({ name: "body", value: node.data.bodyTemplate });
+    for (const [k, v] of Object.entries(node.data.headers)) {
+      fieldsToCheck.push({ name: `headers.${k}`, value: v });
+    }
+  } else if (node.type === "for_each") {
+    fieldsToCheck.push({ name: "listExpression", value: node.data.listExpression });
   }
 
   for (const field of fieldsToCheck) {
@@ -122,7 +143,15 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
   );
   const endNodes = canvas.nodes.filter((n) => n.type === "end");
   const executableNodes = canvas.nodes.filter(
-    (n) => n.type === "agent" || n.type === "supervisor" || n.type === "tool"
+    (n) =>
+      n.type === "agent" ||
+      n.type === "supervisor" ||
+      n.type === "tool" ||
+      n.type === "knowledge" ||
+      n.type === "slack" ||
+      n.type === "email" ||
+      n.type === "sheets" ||
+      n.type === "http_request"
   );
 
   if (entryNodes.length === 0) {
@@ -268,6 +297,53 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
       );
     }
 
+    if (node.type === "knowledge" && !node.data.kbId.trim()) {
+      errors.push(`Knowledge node "${node.data.label}" needs a knowledge base selected.`);
+    }
+
+    if (node.type === "slack" && !node.data.credentialId.trim()) {
+      errors.push(`Slack node "${node.data.label}" needs a Slack credential selected.`);
+    }
+
+    if (node.type === "email") {
+      if (!node.data.credentialId.trim()) {
+        errors.push(`Email node "${node.data.label}" needs an SMTP credential selected.`);
+      }
+      if (node.data.allowedRecipients.length === 0) {
+        errors.push(
+          `Email node "${node.data.label}" must define at least one allowed recipient or @domain rule.`
+        );
+      }
+    }
+
+    if (node.type === "sheets" && !node.data.credentialId.trim()) {
+      errors.push(
+        `Google Sheets node "${node.data.label}" needs a Google Sheets credential selected.`
+      );
+    }
+
+    if (node.type === "http_request" && !node.data.urlTemplate.trim()) {
+      errors.push(`HTTP Request node "${node.data.label}" requires a URL.`);
+    }
+
+    if (node.type === "for_each") {
+      const itemEdges = out.filter((e) => e.sourceHandle === "item");
+      const doneEdges = out.filter((e) => e.sourceHandle === "done");
+      if (itemEdges.length === 0) {
+        errors.push(`For Each "${node.data.label}" must connect its "item" handle.`);
+      }
+      if (doneEdges.length === 0) {
+        errors.push(`For Each "${node.data.label}" must connect its "done" handle.`);
+      }
+      for (const ie of itemEdges) {
+        if (!canReachTarget(ie.target, node.id, adjacency)) {
+          errors.push(
+            `For Each "${node.data.label}" item branch must return back into the For Each node.`
+          );
+        }
+      }
+    }
+
     if (node.type === "loop") {
       const bodyEdges = out.filter((e) => e.sourceHandle === "body");
       const doneEdges = out.filter((e) => e.sourceHandle === "done");
@@ -356,6 +432,7 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
     if (!sourceNode) continue;
     if (sourceNode.type === "router") continue;
     if (sourceNode.type === "loop" && edge.sourceHandle === "body") continue;
+    if (sourceNode.type === "for_each" && edge.sourceHandle === "item") continue;
     unguardedAdjacency.get(edge.source)?.push(edge.target);
   }
 
@@ -394,6 +471,8 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
   for (const node of canvas.nodes) {
     if (node.type === "loop" || node.type === "router") {
       loopBudget += node.data.maxIterations;
+    } else if (node.type === "for_each") {
+      loopBudget += node.data.maxItems;
     } else if (node.type === "supervisor") {
       loopBudget += node.data.maxSteps * 2;
     }

@@ -67,7 +67,23 @@ async function handleCronTick(request: Request) {
       }
 
       const agent = parseAgentRecord(agentRow);
-      const validation = validateCanvasGraph(agent.canvas);
+      if (!agent.publishedCanvas) {
+        await releaseAndAdvanceSchedule({
+          scheduleId: sched.id,
+          cronExpression: sched.cronExpression,
+          timezone: sched.timezone,
+          ranAt: now,
+        });
+        results.push({
+          scheduleId: sched.id,
+          agentId: sched.agentId,
+          status: "skipped_unpublished",
+        });
+        continue;
+      }
+
+      const execCanvas = agent.publishedCanvas;
+      const validation = validateCanvasGraph(execCanvas);
       if (!validation.valid) {
         await releaseAndAdvanceSchedule({
           scheduleId: sched.id,
@@ -91,7 +107,7 @@ async function handleCronTick(request: Request) {
 
       const runResult = await runAgentWorkflow({
         agentId: agent.id,
-        canvas: agent.canvas,
+        canvas: execCanvas,
         userId: sched.userId,
         history: [],
         triggerType: "schedule",

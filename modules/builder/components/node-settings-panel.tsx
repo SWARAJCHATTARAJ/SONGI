@@ -14,8 +14,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { AppNodeSettings } from "@/modules/builder/components/app-node-settings";
 import { CustomToolSettings } from "@/modules/builder/components/custom-tool-settings";
 import { GithubSettings } from "@/modules/builder/components/github-settings";
 import { ModelSelector } from "@/modules/builder/components/model-selector";
@@ -152,6 +152,28 @@ export function NodeSettingsPanel() {
           {agentId && (
             <TriggerSettings agentId={agentId} data={data} onChange={update} />
           )}
+        </div>
+      </ScrollArea>
+    );
+  }
+
+  if (
+    selectedNode.type === "knowledge" ||
+    selectedNode.type === "slack" ||
+    selectedNode.type === "email" ||
+    selectedNode.type === "sheets" ||
+    selectedNode.type === "http_request" ||
+    selectedNode.type === "for_each"
+  ) {
+    return (
+      <ScrollArea className="h-full">
+        <div className="flex flex-col gap-4 p-4">
+          <SettingsHeader
+            title={`${selectedNode.type.replace("_", " ")} node`}
+            nodeId={selectedNode.id}
+            onDelete={() => deleteNode(selectedNode.id)}
+          />
+          <AppNodeSettings node={selectedNode} onChange={update} />
         </div>
       </ScrollArea>
     );
@@ -878,17 +900,56 @@ export function NodeSettingsPanel() {
           <ExpressionErrorNote value={data.instructions} />
         </div>
 
-        <div className="flex items-center justify-between rounded-control border-2 border-outline bg-card px-3 py-2.5">
-          <div>
-            <p className="text-xs font-extrabold">Conversation memory</p>
-            <p className="text-[11px] text-muted-foreground">
-              Include earlier messages when running
-            </p>
+        <div className="flex flex-col gap-2.5 rounded-control border-2 border-outline bg-card p-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="flex flex-col gap-1">
+              <Label className="text-xs font-extrabold">Memory mode</Label>
+              <Select
+                value={
+                  data.memoryMode ?? (data.memoryEnabled ? "last_n" : "none")
+                }
+                onValueChange={(val) => {
+                  if (val === "none" || val === "last_n" || val === "summary") {
+                    update({
+                      memoryMode: val,
+                      memoryEnabled: val !== "none",
+                    });
+                  }
+                }}
+              >
+                <SelectTrigger size="sm" className="w-full text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">None (stateless)</SelectItem>
+                  <SelectItem value="last_n">Last N messages</SelectItem>
+                  <SelectItem value="summary">Summarize older</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="mem-window" className="text-xs font-extrabold">
+                Window size
+              </Label>
+              <Input
+                id="mem-window"
+                type="number"
+                min={2}
+                max={50}
+                value={data.memoryWindowSize ?? 10}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n) && n >= 2) {
+                    update({ memoryWindowSize: Math.min(50, Math.round(n)) });
+                  }
+                }}
+                className="h-8 font-mono text-xs"
+              />
+            </div>
           </div>
-          <Switch
-            checked={data.memoryEnabled}
-            onCheckedChange={(checked) => update({ memoryEnabled: checked })}
-          />
+          <p className="text-[11px] text-muted-foreground">
+            Controls how conversation history is trimmed or summarized before calling this agent.
+          </p>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">

@@ -13,7 +13,6 @@ import {
 } from "@/modules/agents/lib/serializers";
 import { getTemplate } from "@/modules/agents/lib/templates";
 import { canvasStateToDefinition } from "@/modules/builder/lib/serialize";
-import { syncAgentScheduleFromCanvas } from "@/modules/runtime/lib/triggers";
 import { definitionToDefaultCanvas } from "@/modules/workflows/lib/migrate-v1";
 import {
   agentDefinitionSchema,
@@ -259,12 +258,6 @@ export async function saveAgentCanvasAction(
             }
           : {}),
       },
-    });
-
-    await syncAgentScheduleFromCanvas({
-      agentId: existing.id,
-      userId,
-      canvas: validatedCanvas,
     });
 
     revalidatePath("/agents");

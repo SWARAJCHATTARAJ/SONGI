@@ -1,4 +1,5 @@
 import {
+  BookOpen01Icon,
   CalculatorIcon,
   CloudIcon,
   CodeIcon,
@@ -14,6 +15,7 @@ import type { IconSvgElement } from "@hugeicons/react";
 export const TOOL_ICON_MAP: Record<string, IconSvgElement> = {
   web_search: Search01Icon,
   read_webpage: Globe02Icon,
+  search_knowledge: BookOpen01Icon,
   weather: CloudIcon,
   calculator: CalculatorIcon,
   github_read_file: CodeIcon,

@@ -8,6 +8,7 @@ import {
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   Delete02Icon,
+  RefreshIcon,
   SentIcon,
 } from "@hugeicons/core-free-icons";
 import { AgentFace, getAgentTone } from "@/components/agent-face";
@@ -38,6 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
   useAgentConversations,
+  useClearConversationMemory,
   useCreateConversation,
   useDeleteConversation,
 } from "@/modules/agents/hooks/use-agents";
@@ -209,6 +211,7 @@ export function ChatPanel({
   );
   const createConversation = useCreateConversation(agent.id);
   const deleteConversation = useDeleteConversation(agent.id);
+  const clearMemory = useClearConversationMemory(agent.id);
 
   const [selectedConversationId, setSelectedConversationId] = useState<
     string | undefined
@@ -459,19 +462,39 @@ export function ChatPanel({
             <AppIcon icon={Add01Icon} className="size-4" />
           </Button>
           {activeConversation && (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              disabled={isStreaming || deleteConversation.isPending}
-              onClick={async () => {
-                await deleteConversation.mutateAsync(activeConversation.id);
-                setSelectedConversationId(undefined);
-              }}
-              aria-label="Delete conversation"
-            >
-              <AppIcon icon={Delete02Icon} className="size-4" />
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={isStreaming || clearMemory.isPending}
+                onClick={async () => {
+                  await clearMemory.mutateAsync(activeConversation.id);
+                  toast.add({
+                    title: "Memory cleared",
+                    description: "Conversation messages and checkpoints wiped.",
+                    type: "success",
+                  });
+                }}
+                title="Clear conversation memory"
+              >
+                <AppIcon icon={RefreshIcon} className="size-3.5" />
+                Clear memory
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                disabled={isStreaming || deleteConversation.isPending}
+                onClick={async () => {
+                  await deleteConversation.mutateAsync(activeConversation.id);
+                  setSelectedConversationId(undefined);
+                }}
+                aria-label="Delete conversation"
+              >
+                <AppIcon icon={Delete02Icon} className="size-4" />
+              </Button>
+            </>
           )}
         </div>
       </div>

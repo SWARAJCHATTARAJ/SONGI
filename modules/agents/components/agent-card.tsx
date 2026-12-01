@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Delete02Icon, Edit02Icon } from "@hugeicons/core-free-icons";
+import {
+  Copy01Icon,
+  Delete02Icon,
+  Download01Icon,
+  Edit02Icon,
+} from "@hugeicons/core-free-icons";
 import { AgentFace, getAgentTone } from "@/components/agent-face";
 import { AppIcon } from "@/components/app-icon";
 import {
@@ -40,8 +45,10 @@ import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import {
   useDeleteAgent,
+  useDuplicateAgent,
   useUpdateAgentMetadata,
 } from "@/modules/agents/hooks/use-agents";
+import { buildAgentExportPayload } from "@/modules/agents/lib/export-import";
 import type { AgentDto } from "@/modules/agents/lib/serializers";
 import { PROVIDER_LABELS } from "@/modules/builder/lib/models";
 
@@ -53,6 +60,7 @@ const CARD_TONE_CLASS = {
 
 export function AgentCard({ agent }: { agent: AgentDto }) {
   const deleteAgent = useDeleteAgent();
+  const duplicateAgent = useDuplicateAgent();
   const updateAgent = useUpdateAgentMetadata(agent.id);
 
   const [editOpen, setEditOpen] = useState(false);
@@ -119,6 +127,48 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={duplicateAgent.isPending}
+                onClick={async () => {
+                  try {
+                    await duplicateAgent.mutateAsync(agent.id);
+                    toast.add({ title: "Agent duplicated", type: "success" });
+                  } catch (err) {
+                    toast.add({
+                      title: "Duplicate failed",
+                      description:
+                        err instanceof Error ? err.message : "Could not copy.",
+                      type: "error",
+                    });
+                  }
+                }}
+                aria-label="Duplicate agent"
+                title="Duplicate"
+                className="flex size-8 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                <AppIcon icon={Copy01Icon} className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const payload = buildAgentExportPayload(agent);
+                  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                    type: "application/json",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `${agent.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "agent"}.songi.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                aria-label="Export agent JSON"
+                title="Export JSON"
+                className="flex size-8 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                <AppIcon icon={Download01Icon} className="size-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() => {

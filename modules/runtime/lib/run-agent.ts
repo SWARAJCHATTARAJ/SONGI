@@ -42,11 +42,12 @@ export type RunWorkflowResult = {
 };
 
 function toLangChainMessages(history: HistoryMessage[]): BaseMessage[] {
-  return history.map((msg) =>
-    msg.role === "assistant"
-      ? new AIMessage(msg.content)
-      : new HumanMessage(msg.content)
-  );
+  return history.map((msg) => {
+    const kwargs = { additional_kwargs: { fromMemory: true } };
+    return msg.role === "assistant"
+      ? new AIMessage({ content: msg.content, ...kwargs })
+      : new HumanMessage({ content: msg.content, ...kwargs });
+  });
 }
 
 type InterruptEntry = {
@@ -114,8 +115,13 @@ export async function runAgentWorkflow(params: {
   }
 
   const firstAgent = canvas.nodes.find((n) => n.type === "agent");
-  const memoryEnabled =
-    firstAgent?.type === "agent" ? firstAgent.data.memoryEnabled : false;
+  const hasAnyMemory = canvas.nodes.some(
+    (n) =>
+      n.type === "agent" &&
+      (n.data.memoryMode
+        ? n.data.memoryMode !== "none"
+        : n.data.memoryEnabled)
+  );
   const baseTimeoutMs =
     firstAgent?.type === "agent" ? firstAgent.data.timeoutMs : 60000;
   const timeoutMs = Math.min(maxWallTimeMs, Math.max(baseTimeoutMs, 10000));
@@ -187,14 +193,17 @@ export async function runAgentWorkflow(params: {
       : await compiled.invoke(
           {
             messages: [
-              ...(memoryEnabled ? toLangChainMessages(history.slice(-20)) : []),
+              ...(hasAnyMemory ? toLangChainMessages(history.slice(-50)) : []),
               new HumanMessage(initialInputText),
             ],
             lastOutput: "",
             outputs: {},
             trigger: { type: triggerType, payload: triggerPayload },
             error: "",
+            item: null,
+            knowledge: { chunks: [], sources: [], context: "" },
             loopCounts: {},
+            forEachStates: {},
             supervisorSteps: {},
             routeDecisions: {},
             approvalDecisions: {},

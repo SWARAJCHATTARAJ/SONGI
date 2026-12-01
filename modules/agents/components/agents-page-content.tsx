@@ -1,9 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { Add01Icon } from "@hugeicons/core-free-icons";
+import { useState } from "react";
+import { Add01Icon, Upload01Icon } from "@hugeicons/core-free-icons";
 import { AgentFace } from "@/components/agent-face";
 import { AppIcon } from "@/components/app-icon";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Empty,
   EmptyContent,
@@ -12,8 +22,14 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { toast } from "@/components/ui/toast";
 import { AgentCard } from "@/modules/agents/components/agent-card";
-import { useAgents } from "@/modules/agents/hooks/use-agents";
+import { useAgents, useImportAgent } from "@/modules/agents/hooks/use-agents";
+import {
+  previewImportedAgentJson,
+  type ImportPreviewResult,
+} from "@/modules/agents/lib/export-import";
 
 function AgentsGridSkeleton() {
   return (
@@ -45,6 +61,43 @@ function AgentsGridSkeleton() {
 
 export function AgentsPageContent() {
   const { data: agents, isLoading, error } = useAgents();
+  const importAgent = useImportAgent();
+  const [importPreview, setImportPreview] = useState<ImportPreviewResult | null>(
+    null
+  );
+
+  async function handleFileSelect(file: File | null) {
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      toast.add({
+        title: "Export file too large",
+        description: "Maximum import JSON size is 1 MB.",
+        type: "error",
+      });
+      return;
+    }
+    const text = await file.text();
+    setImportPreview(previewImportedAgentJson(text));
+  }
+
+  async function handleConfirmImport() {
+    if (!importPreview || !importPreview.valid) return;
+    try {
+      const created = await importAgent.mutateAsync(importPreview.payload);
+      setImportPreview(null);
+      toast.add({
+        title: "Agent imported",
+        description: `Created "${created.name}". Re-attach credentials if needed.`,
+        type: "success",
+      });
+    } catch (err) {
+      toast.add({
+        title: "Import failed",
+        description: err instanceof Error ? err.message : "Could not import.",
+        type: "error",
+      });
+    }
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-4 py-8 sm:px-6">
@@ -58,13 +111,30 @@ export function AgentsPageContent() {
           </p>
         </div>
 
-        <Link
-          href="/agents/new"
-          className="inline-flex h-10 items-center gap-2 rounded-control border-2 border-outline bg-lemon px-4 text-sm font-extrabold text-ink-dark shadow-hard-sm transition-transform hover:bg-lemon/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
-        >
-          <AppIcon icon={Add01Icon} className="size-4" />
-          New agent
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-control border-2 border-outline bg-card px-4 text-sm font-extrabold text-foreground shadow-hard-sm transition-transform hover:bg-lemon hover:text-ink-dark focus-within:ring-[3px] focus-within:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none">
+            <AppIcon icon={Upload01Icon} className="size-4" />
+            Import JSON
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                e.target.value = "";
+                void handleFileSelect(file);
+              }}
+            />
+          </label>
+
+          <Link
+            href="/agents/new"
+            className="inline-flex h-10 items-center gap-2 rounded-control border-2 border-outline bg-lemon px-4 text-sm font-extrabold text-ink-dark shadow-hard-sm transition-transform hover:bg-lemon/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+          >
+            <AppIcon icon={Add01Icon} className="size-4" />
+            New agent
+          </Link>
+        </div>
       </div>
 
       {isLoading ? (
@@ -101,6 +171,74 @@ export function AgentsPageContent() {
           ))}
         </div>
       )}
+
+      <Dialog
+        open={Boolean(importPreview)}
+        onOpenChange={(open) => {
+          if (!open) setImportPreview(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import workflow preview</DialogTitle>
+          </DialogHeader>
+          {importPreview &&
+            (importPreview.valid ? (
+              <div className="flex flex-col gap-3 text-xs">
+                <div className="rounded-control border-2 border-outline bg-background p-3">
+                  <p className="text-sm font-extrabold">
+                    {importPreview.payload.name}
+                  </p>
+                  {importPreview.payload.description && (
+                    <p className="mt-1 text-muted-foreground">
+                      {importPreview.payload.description}
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Badge variant="lemon" className="text-[10px]">
+                      v{importPreview.payload.version} export
+                    </Badge>
+                    <Badge variant="mint" className="text-[10px]">
+                      {importPreview.nodeCount} nodes
+                    </Badge>
+                    {importPreview.strippedCredentials > 0 && (
+                      <Badge variant="outline" className="text-[10px]">
+                        {importPreview.strippedCredentials} credentials stripped
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+                <p className="text-muted-foreground">
+                  If an agent with this name already exists, Songi will
+                  automatically add an (Imported) suffix.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-control border-2 border-outline bg-destructive/20 p-3 text-xs font-bold">
+                {importPreview.error}
+              </div>
+            ))}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setImportPreview(null)}
+            >
+              Cancel
+            </Button>
+            {importPreview?.valid && (
+              <Button
+                type="button"
+                disabled={importAgent.isPending}
+                onClick={() => void handleConfirmImport()}
+              >
+                {importAgent.isPending ? <Spinner className="size-4" /> : null}
+                Save imported agent
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

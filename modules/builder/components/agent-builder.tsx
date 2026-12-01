@@ -7,17 +7,23 @@ import {
   Add01Icon,
   AlertCircleIcon,
   ArrowLeft01Icon,
+  BookOpen01Icon,
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
+  Download01Icon,
   Edit02Icon,
   FlashIcon,
   FloppyDiskIcon,
   GitBranchIcon,
   GitMergeIcon,
+  Globe02Icon,
+  Mail01Icon,
   Message01Icon,
   PlayIcon,
   RepeatIcon,
+  Rocket01Icon,
   Settings01Icon,
+  Table01Icon,
   UserGroupIcon,
   Wrench01Icon,
 } from "@hugeicons/core-free-icons";
@@ -50,10 +56,12 @@ import {
   useSaveAgentCanvas,
   useUpdateAgentMetadata,
 } from "@/modules/agents/hooks/use-agents";
+import { buildAgentExportPayload } from "@/modules/agents/lib/export-import";
 import type { AgentDto } from "@/modules/agents/lib/serializers";
 import { AgentCanvas } from "@/modules/builder/components/agent-canvas";
 import { NodeRunDialog } from "@/modules/builder/components/node-run-dialog";
 import { NodeSettingsPanel } from "@/modules/builder/components/node-settings-panel";
+import { PublishDialog } from "@/modules/builder/components/publish-dialog";
 import { flowToCanvasState } from "@/modules/builder/lib/serialize";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 import { ChatPanel } from "@/modules/playground/components/chat-panel";
@@ -82,6 +90,7 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
 
   const [rightTab, setRightTab] = useState<"settings" | "chat">("chat");
   const [editOpen, setEditOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState(agent.name);
   const [descDraft, setDescDraft] = useState(agent.description);
   const [welcomeDraft, setWelcomeDraft] = useState(agent.welcomeMessage);
@@ -187,6 +196,15 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
                   Saved
                 </Badge>
               )}
+              {agent.publishedAt ? (
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  Live
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  Unpublished
+                </Badge>
+              )}
             </div>
             {agent.description && (
               <p className="truncate text-xs text-muted-foreground">
@@ -265,6 +283,49 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
                 <AppIcon icon={CheckmarkBadge01Icon} className="size-4" />
                 Approval
               </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("knowledge")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={BookOpen01Icon} className="size-4" />
+                Knowledge (RAG)
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("for_each")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={RepeatIcon} className="size-4" />
+                For Each
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => addNode("slack")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={Message01Icon} className="size-4" />
+                Slack
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("email")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={Mail01Icon} className="size-4" />
+                Email
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("sheets")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={Table01Icon} className="size-4" />
+                Google Sheets
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("http_request")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={Globe02Icon} className="size-4" />
+                HTTP Request
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={() => addNode("trigger")}
@@ -297,6 +358,40 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
             <AppIcon icon={Activity01Icon} className="size-3.5" />
             Runs
           </Link>
+
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              const payload = buildAgentExportPayload({
+                ...agent,
+                canvas: flowToCanvasState(nodes, edges),
+              });
+              const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                type: "application/json",
+              });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `${agent.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "agent"}.songi.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            <AppIcon icon={Download01Icon} className="size-3.5" />
+            Export
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setPublishOpen(true)}
+          >
+            <AppIcon icon={Rocket01Icon} className="size-3.5" />
+            Publish
+          </Button>
 
           <Button
             type="button"
@@ -359,6 +454,13 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
       </div>
 
       <NodeRunDialog agentId={agent.id} />
+
+      <PublishDialog
+        agent={agent}
+        open={publishOpen}
+        onOpenChange={setPublishOpen}
+        hasUnsavedDraft={isDirty}
+      />
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>

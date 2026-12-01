@@ -17,10 +17,16 @@ import {
 import {
   agentNodeDataSchema,
   approvalNodeDataSchema,
+  emailNodeDataSchema,
   endNodeDataSchema,
+  forEachNodeDataSchema,
+  httpRequestNodeDataSchema,
+  knowledgeNodeDataSchema,
   loopNodeDataSchema,
   mergeNodeDataSchema,
   routerNodeDataSchema,
+  sheetsNodeDataSchema,
+  slackNodeDataSchema,
   startNodeDataSchema,
   supervisorNodeDataSchema,
   toolNodeDataSchema,
@@ -90,6 +96,18 @@ function defaultNodeData(
       return toolNodeDataSchema.parse({ label: `Tool ${count}` });
     case "approval":
       return approvalNodeDataSchema.parse({ label: `Approval ${count}` });
+    case "knowledge":
+      return knowledgeNodeDataSchema.parse({ label: `Knowledge ${count}` });
+    case "slack":
+      return slackNodeDataSchema.parse({ label: `Slack ${count}` });
+    case "email":
+      return emailNodeDataSchema.parse({ label: `Email ${count}` });
+    case "sheets":
+      return sheetsNodeDataSchema.parse({ label: `Sheets ${count}` });
+    case "http_request":
+      return httpRequestNodeDataSchema.parse({ label: `HTTP ${count}` });
+    case "for_each":
+      return forEachNodeDataSchema.parse({ label: `For Each ${count}` });
   }
 }
 
@@ -110,6 +128,7 @@ function resolveEdgeLabel(
   if (
     sourceNode.type === "supervisor" ||
     sourceNode.type === "loop" ||
+    sourceNode.type === "for_each" ||
     sourceNode.type === "approval"
   ) {
     return sourceHandle;

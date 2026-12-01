@@ -15,9 +15,17 @@ import {
 } from "@xyflow/react";
 import { useTheme } from "next-themes";
 import { useCallback } from "react";
+import {
+  EmailNode,
+  HttpRequestNode,
+  KnowledgeNode,
+  SheetsNode,
+  SlackNode,
+} from "@/modules/builder/components/nodes/action-node";
 import { AgentNode } from "@/modules/builder/components/nodes/agent-node";
 import { ApprovalNode } from "@/modules/builder/components/nodes/approval-node";
 import { EndNode } from "@/modules/builder/components/nodes/end-node";
+import { ForEachNode } from "@/modules/builder/components/nodes/for-each-node";
 import { LoopNode } from "@/modules/builder/components/nodes/loop-node";
 import { MergeNode } from "@/modules/builder/components/nodes/merge-node";
 import { RouterNode } from "@/modules/builder/components/nodes/router-node";
@@ -40,6 +48,12 @@ const nodeTypes: NodeTypes = {
   loop: LoopNode,
   tool: ToolNode,
   approval: ApprovalNode,
+  knowledge: KnowledgeNode,
+  slack: SlackNode,
+  email: EmailNode,
+  sheets: SheetsNode,
+  http_request: HttpRequestNode,
+  for_each: ForEachNode,
 };
 
 const edgeTypes: EdgeTypes = {
@@ -93,6 +107,7 @@ export function AgentCanvas() {
         conn.sourceHandle === "error" ||
         sourceNode.type === "router" ||
         sourceNode.type === "loop" ||
+        sourceNode.type === "for_each" ||
         sourceNode.type === "approval" ||
         (sourceNode.type === "supervisor" && conn.sourceHandle === "done");
 

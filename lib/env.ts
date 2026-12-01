@@ -68,6 +68,13 @@ const envSchema = z.object({
   NVIDIA_API_KEY: optionalNonEmpty(),
   NVIDIA_BASE_URL: defaultUrl("https://integrate.api.nvidia.com/v1"),
   NVIDIA_MODEL: defaultNonEmpty("meta/llama-3.3-70b-instruct"),
+  EMBEDDING_PROVIDER: z.preprocess(
+    emptyToUndefined,
+    z.enum(["nvidia", "openai"]).optional()
+  ),
+  EMBEDDING_MODEL: optionalNonEmpty(),
+  EMBEDDING_DIMENSIONS: defaultInt(1024, 128, 3072),
+  UPLOAD_MAX_BYTES: defaultInt(5 * 1024 * 1024, 1024, 25 * 1024 * 1024),
   CREDENTIALS_KEY: base64Key32(),
   CRON_SECRET: optionalNonEmpty(),
   RUN_RATE_LIMIT_MAX: defaultInt(20, 1, 1000),

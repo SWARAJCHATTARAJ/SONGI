@@ -15,6 +15,7 @@ import {
   StateGraph,
 } from "@langchain/langgraph";
 import { z } from "zod";
+import { searchKnowledgeBase } from "@/modules/knowledge/lib/search";
 import { buildToolsForAgent } from "@/modules/tools/lib/registry";
 import {
   evaluateTemplate,
@@ -28,6 +29,14 @@ import type {
   RouterNodeData,
   ToolEvent,
 } from "@/modules/workflows/lib/schema";
+import {
+  executeEmailNode,
+  executeHttpRequestNode,
+  executeSheetsNode,
+  executeSlackNode,
+  resolveForEachItems,
+  type AppExecutorDeps,
+} from "./app-executors";
 import { createChatModel } from "./llm-factory";
 import {
   addTokensAndCheckCap,
@@ -59,7 +68,21 @@ export const WorkflowStateAnnotation = Annotation.Root({
     reducer: (_, next) => next,
     default: () => "",
   }),
+  item: Annotation<unknown>({
+    reducer: (_, next) => next,
+    default: () => null,
+  }),
+  knowledge: Annotation<unknown>({
+    reducer: (_, next) => next,
+    default: () => ({ chunks: [], sources: [], context: "" }),
+  }),
   loopCounts: Annotation<Record<string, number>>({
+    reducer: (prev, next) => ({ ...prev, ...next }),
+    default: () => ({}),
+  }),
+  forEachStates: Annotation<
+    Record<string, { items: unknown[]; index: number; outputs: string[] }>
+  >({
     reducer: (prev, next) => ({ ...prev, ...next }),
     default: () => ({}),
   }),
@@ -93,6 +116,8 @@ export type CompileWorkflowContext = {
   onNodeRun?: (entry: NodeRunInputRecord) => Promise<void> | void;
   checkpointer?: BaseCheckpointSaver;
   modelFactory?: typeof createChatModel;
+  appExecutors?: AppExecutorDeps;
+  knowledgeSearchFn?: typeof searchKnowledgeBase;
   maxNodeExecutions?: number;
   maxTokens?: number;
 };
@@ -114,6 +139,8 @@ function buildExpressionScope(state: WorkflowState): ExpressionScope {
     outputs: state.outputs,
     trigger: state.trigger,
     error: state.error,
+    item: state.item,
+    knowledge: state.knowledge,
   };
 }
 
@@ -975,6 +1002,213 @@ export function compileWorkflowGraph(
           nodeExecutions: 1,
         };
       });
+    } else if (node.type === "knowledge") {
+      const kbData = node.data;
+      const runKnowledge = context.knowledgeSearchFn ?? searchKnowledgeBase;
+      graph.addNode(node.id, async (state) => {
+        const scope = buildExpressionScope(state);
+        const query = evaluateTemplate(kbData.queryTemplate, scope).trim();
+        return recordAndWrapNode({
+          node,
+          state,
+          retryCount: kbData.retryCount,
+          retryBackoffMs: kbData.retryBackoffMs,
+          inputPreview: query,
+          fn: async (nodeSignal) => {
+            const res = await runKnowledge({
+              kbId: kbData.kbId,
+              userId: context.userId,
+              query,
+              topK: kbData.topK,
+              minScore: kbData.scoreThreshold,
+              signal: nodeSignal,
+            });
+            const outputText =
+              res.chunks.length > 0
+                ? `Sources: ${res.sources.join(", ")}\n\n${res.context}`
+                : "No knowledge matches found above threshold.";
+            return {
+              update: {
+                knowledge: res,
+                lastOutput: outputText,
+                outputs: { [node.id]: outputText },
+              },
+              outputPreview: outputText,
+            };
+          },
+        });
+      });
+    } else if (node.type === "slack") {
+      const slackData = node.data;
+      graph.addNode(node.id, async (state) => {
+        const scope = buildExpressionScope(state);
+        const preview = evaluateTemplate(slackData.messageTemplate, scope);
+        return recordAndWrapNode({
+          node,
+          state,
+          retryCount: slackData.retryCount,
+          retryBackoffMs: slackData.retryBackoffMs,
+          inputPreview: { channel: slackData.channel, text: preview },
+          fn: async (nodeSignal) => {
+            const outputText = await executeSlackNode({
+              data: slackData,
+              scope,
+              userId: context.userId,
+              signal: nodeSignal,
+              deps: context.appExecutors,
+            });
+            return {
+              update: {
+                lastOutput: outputText,
+                outputs: { [node.id]: outputText },
+              },
+              outputPreview: outputText,
+            };
+          },
+        });
+      });
+    } else if (node.type === "email") {
+      const emailData = node.data;
+      graph.addNode(node.id, async (state) => {
+        const scope = buildExpressionScope(state);
+        const previewTo = evaluateTemplate(emailData.toTemplate, scope);
+        return recordAndWrapNode({
+          node,
+          state,
+          retryCount: emailData.retryCount,
+          retryBackoffMs: emailData.retryBackoffMs,
+          inputPreview: { to: previewTo, subject: emailData.subjectTemplate },
+          fn: async () => {
+            const outputText = await executeEmailNode({
+              data: emailData,
+              scope,
+              userId: context.userId,
+              deps: context.appExecutors,
+            });
+            return {
+              update: {
+                lastOutput: outputText,
+                outputs: { [node.id]: outputText },
+              },
+              outputPreview: outputText,
+            };
+          },
+        });
+      });
+    } else if (node.type === "sheets") {
+      const sheetsData = node.data;
+      graph.addNode(node.id, async (state) => {
+        const scope = buildExpressionScope(state);
+        return recordAndWrapNode({
+          node,
+          state,
+          retryCount: sheetsData.retryCount,
+          retryBackoffMs: sheetsData.retryBackoffMs,
+          inputPreview: {
+            spreadsheetId: sheetsData.spreadsheetId,
+            range: sheetsData.range,
+          },
+          fn: async (nodeSignal) => {
+            const outputText = await executeSheetsNode({
+              data: sheetsData,
+              scope,
+              userId: context.userId,
+              signal: nodeSignal,
+              deps: context.appExecutors,
+            });
+            return {
+              update: {
+                lastOutput: outputText,
+                outputs: { [node.id]: outputText },
+              },
+              outputPreview: outputText,
+            };
+          },
+        });
+      });
+    } else if (node.type === "http_request") {
+      const httpData = node.data;
+      graph.addNode(node.id, async (state) => {
+        const scope = buildExpressionScope(state);
+        const previewUrl = evaluateTemplate(httpData.urlTemplate, scope);
+        return recordAndWrapNode({
+          node,
+          state,
+          retryCount: httpData.retryCount,
+          retryBackoffMs: httpData.retryBackoffMs,
+          timeoutMs: httpData.timeoutMs,
+          inputPreview: { method: httpData.method, url: previewUrl },
+          fn: async (nodeSignal) => {
+            const outputText = await executeHttpRequestNode({
+              data: httpData,
+              scope,
+              userId: context.userId,
+              signal: nodeSignal,
+              deps: context.appExecutors,
+            });
+            return {
+              update: {
+                lastOutput: outputText,
+                outputs: { [node.id]: outputText },
+              },
+              outputPreview: outputText,
+            };
+          },
+        });
+      });
+    } else if (node.type === "for_each") {
+      const feData = node.data;
+      graph.addNode(node.id, async (state) =>
+        recordAndWrapNode({
+          node,
+          state,
+          inputPreview: feData.listExpression,
+          fn: async () => {
+            const prevState = state.forEachStates[node.id];
+            const scope = buildExpressionScope(state);
+
+            const items = prevState
+              ? prevState.items
+              : resolveForEachItems(feData.listExpression, scope, feData.maxItems);
+            const index = prevState ? prevState.index : 0;
+            const collected = prevState
+              ? [...prevState.outputs, ...(state.lastOutput ? [state.lastOutput] : [])]
+              : [];
+
+            if (index < items.length) {
+              const currentItem = items[index];
+              return {
+                update: {
+                  item: currentItem,
+                  routeDecisions: { [node.id]: "item" },
+                  forEachStates: {
+                    [node.id]: {
+                      items,
+                      index: index + 1,
+                      outputs: collected,
+                    },
+                  },
+                },
+                outputPreview: `item ${index + 1}/${items.length}`,
+              };
+            }
+
+            const joined = collected.join("\n\n");
+            return {
+              update: {
+                item: null,
+                routeDecisions: { [node.id]: "done" },
+                lastOutput: joined,
+                outputs: { [node.id]: joined },
+                forEachStates: {
+                  [node.id]: { items, index, outputs: collected },
+                },
+              },
+              outputPreview: `done (${collected.length} items)`,
+            };
+          },
+        })
+      );
     }
   }
 
@@ -1034,6 +1268,21 @@ export function compileWorkflowGraph(
       const doneEdge = out.find((e) => e.sourceHandle === "done");
       const branchMap: Record<string, string> = {};
       if (bodyEdge) branchMap["body"] = bodyEdge.target;
+      if (doneEdge) branchMap["done"] = doneEdge.target;
+
+      graph.addConditionalEdges(
+        node.id,
+        (state) => state.routeDecisions[node.id] ?? "done",
+        branchMap
+      );
+      continue;
+    }
+
+    if (node.type === "for_each") {
+      const itemEdge = out.find((e) => e.sourceHandle === "item");
+      const doneEdge = out.find((e) => e.sourceHandle === "done");
+      const branchMap: Record<string, string> = {};
+      if (itemEdge) branchMap["item"] = itemEdge.target;
       if (doneEdge) branchMap["done"] = doneEdge.target;
 
       graph.addConditionalEdges(

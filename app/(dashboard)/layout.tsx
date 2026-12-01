@@ -20,6 +20,7 @@ async function AuthenticatedDashboard({
           <Logo href="/agents" />
           <nav aria-label="Main navigation" className="flex items-center gap-4">
             <NavLink href="/agents">Agents</NavLink>
+            <NavLink href="/knowledge">Knowledge</NavLink>
             <NavLink href="/credentials">Credentials</NavLink>
             <NavLink href="/agents/new">New agent</NavLink>
           </nav>

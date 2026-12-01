@@ -10,4 +10,6 @@ export const agentQueryKeys = {
     [...agentQueryKeys.all, "webhook", agentId] as const,
   nodeStatuses: (agentId: string) =>
     [...agentQueryKeys.all, "nodeStatuses", agentId] as const,
+  versions: (agentId: string) =>
+    [...agentQueryKeys.all, "versions", agentId] as const,
 };

@@ -95,15 +95,23 @@ export async function POST(
     }
 
     const agent = parseAgentRecord(webhook.agent);
-    const validation = validateCanvasGraph(agent.canvas);
+    if (!agent.publishedCanvas) {
+      return NextResponse.json(
+        { error: "Agent must be published before triggers can run." },
+        { status: 409 }
+      );
+    }
+
+    const execCanvas = agent.publishedCanvas;
+    const validation = validateCanvasGraph(execCanvas);
     if (!validation.valid) {
       return NextResponse.json(
-        { error: `Workflow graph is invalid: ${validation.errors.join(" ")}` },
+        { error: `Published workflow is invalid: ${validation.errors.join(" ")}` },
         { status: 400 }
       );
     }
 
-    const triggerNode = agent.canvas.nodes.find((n) => n.type === "trigger");
+    const triggerNode = execCanvas.nodes.find((n) => n.type === "trigger");
     if (
       triggerNode &&
       triggerNode.type === "trigger" &&
@@ -128,7 +136,7 @@ export async function POST(
       try {
         await runAgentWorkflow({
           agentId: agent.id,
-          canvas: agent.canvas,
+          canvas: execCanvas,
           userId: ownerUserId,
           history: [],
           triggerType: "webhook",

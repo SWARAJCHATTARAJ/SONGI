@@ -19,6 +19,14 @@ import {
   regenerateWebhookSecretAction,
   rerunWithSameInputAction,
 } from "@/modules/agents/actions/automation";
+import {
+  clearConversationMemoryAction,
+  duplicateAgentAction,
+  importAgentAction,
+  listAgentVersionsAction,
+  publishAgentAction,
+  restoreAgentVersionAction,
+} from "@/modules/agents/actions/sharing";
 import { agentQueryKeys } from "@/modules/agents/lib/query-keys";
 import type { CanvasState, StarterPrompts } from "@/modules/workflows/lib/schema";
 
@@ -243,6 +251,97 @@ export function useRerunWorkflow(agentId: string) {
       });
       void queryClient.invalidateQueries({
         queryKey: agentQueryKeys.nodeStatuses(agentId),
+      });
+    },
+  });
+}
+
+export function useAgentVersions(agentId: string) {
+  return useQuery({
+    queryKey: agentQueryKeys.versions(agentId),
+    queryFn: async () => {
+      const res = await listAgentVersionsAction(agentId);
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    enabled: Boolean(agentId),
+  });
+}
+
+export function usePublishAgent(agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (note: string) => {
+      const res = await publishAgentAction({ agentId, note });
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(agentQueryKeys.detail(agentId), data.agent);
+      void queryClient.invalidateQueries({
+        queryKey: agentQueryKeys.versions(agentId),
+      });
+      void queryClient.invalidateQueries({ queryKey: agentQueryKeys.list() });
+    },
+  });
+}
+
+export function useRestoreAgentVersion(agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (versionId: string) => {
+      const res = await restoreAgentVersionAction({ agentId, versionId });
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(agentQueryKeys.detail(agentId), updated);
+    },
+  });
+}
+
+export function useDuplicateAgent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (agentId: string) => {
+      const res = await duplicateAgentAction(agentId);
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentQueryKeys.list() });
+    },
+  });
+}
+
+export function useImportAgent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: unknown) => {
+      const res = await importAgentAction(payload);
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentQueryKeys.list() });
+    },
+  });
+}
+
+export function useClearConversationMemory(agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (conversationId: string) => {
+      const res = await clearConversationMemoryAction({
+        agentId,
+        conversationId,
+      });
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: agentQueryKeys.conversations(agentId),
       });
     },
   });

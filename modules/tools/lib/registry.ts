@@ -5,6 +5,7 @@ import { createGithubTools } from "@/modules/tools/github";
 import { createCalculatorTool } from "./calculator";
 import { createCustomHttpTool } from "./custom-http";
 import { createReadWebpageTool } from "./read-webpage";
+import { createSearchKnowledgeTool } from "./search-knowledge";
 import { createWeatherTool } from "./weather";
 import { createWebSearchTool } from "./web-search";
 
@@ -42,6 +43,17 @@ export function buildToolsForAgent(
       case "calculator":
         tools.push(createCalculatorTool());
         break;
+      case "search_knowledge": {
+        const kbId =
+          typeof ref.config?.kbId === "string" ? ref.config.kbId : undefined;
+        tools.push(
+          createSearchKnowledgeTool({
+            userId: context.userId,
+            defaultKbId: kbId,
+          })
+        );
+        break;
+      }
       case "github_read_file":
       case "github_search_code":
       case "github_get_pr":

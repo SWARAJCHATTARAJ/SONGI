@@ -91,6 +91,8 @@ export const agentNodeDataSchema = z.object({
   credentialId: z.string().trim().min(1).optional(),
   tools: z.array(agentToolRefSchema).default([]),
   memoryEnabled: z.boolean().default(false),
+  memoryMode: z.enum(["none", "last_n", "summary"]).optional(),
+  memoryWindowSize: z.number().int().min(2).max(50).optional(),
   maxToolCalls: z.number().int().min(1).max(20).default(5),
   timeoutMs: z.number().int().min(5000).max(120000).default(60000),
   retryCount: z.number().int().min(0).max(3).optional(),
@@ -184,6 +186,70 @@ export const approvalNodeDataSchema = z.object({
 });
 export type ApprovalNodeData = z.infer<typeof approvalNodeDataSchema>;
 
+export const knowledgeNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Knowledge"),
+  kbId: z.string().trim().default(""),
+  queryTemplate: z.string().default("{{ input }}"),
+  topK: z.number().int().min(1).max(10).default(4),
+  scoreThreshold: z.number().min(0).max(1).default(0.35),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+export type KnowledgeNodeData = z.infer<typeof knowledgeNodeDataSchema>;
+
+export const slackNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Slack"),
+  credentialId: z.string().trim().default(""),
+  channel: z.string().trim().default("#general"),
+  messageTemplate: z.string().default("{{ lastOutput }}"),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+export type SlackNodeData = z.infer<typeof slackNodeDataSchema>;
+
+export const emailNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Email"),
+  credentialId: z.string().trim().default(""),
+  toTemplate: z.string().default(""),
+  subjectTemplate: z.string().default("Message from Songi"),
+  bodyTemplate: z.string().default("{{ lastOutput }}"),
+  allowedRecipients: z.array(z.string().trim().min(1)).default([]),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+export type EmailNodeData = z.infer<typeof emailNodeDataSchema>;
+
+export const sheetsNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Google Sheets"),
+  credentialId: z.string().trim().default(""),
+  spreadsheetId: z.string().trim().default(""),
+  range: z.string().trim().default("Sheet1!A:Z"),
+  valuesTemplate: z.string().default('["{{ input }}", "{{ lastOutput }}"]'),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+export type SheetsNodeData = z.infer<typeof sheetsNodeDataSchema>;
+
+export const httpRequestNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("HTTP Request"),
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
+  urlTemplate: z.string().default(""),
+  headers: z.record(z.string(), z.string()).default({}),
+  bodyTemplate: z.string().default(""),
+  credentialId: z.string().trim().optional(),
+  timeoutMs: z.number().int().min(1000).max(60000).default(15000),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+export type HttpRequestNodeData = z.infer<typeof httpRequestNodeDataSchema>;
+
+export const forEachNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("For Each"),
+  listExpression: z.string().default("{{ trigger.payload.items }}"),
+  maxItems: z.number().int().min(1).max(50).default(20),
+});
+export type ForEachNodeData = z.infer<typeof forEachNodeDataSchema>;
+
 export const startCanvasNodeSchema = z.object({
   id: z.string().min(1),
   type: z.literal("start"),
@@ -254,6 +320,48 @@ export const approvalCanvasNodeSchema = z.object({
   data: approvalNodeDataSchema,
 });
 
+export const knowledgeCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("knowledge"),
+  position: positionSchema,
+  data: knowledgeNodeDataSchema,
+});
+
+export const slackCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("slack"),
+  position: positionSchema,
+  data: slackNodeDataSchema,
+});
+
+export const emailCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("email"),
+  position: positionSchema,
+  data: emailNodeDataSchema,
+});
+
+export const sheetsCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("sheets"),
+  position: positionSchema,
+  data: sheetsNodeDataSchema,
+});
+
+export const httpRequestCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("http_request"),
+  position: positionSchema,
+  data: httpRequestNodeDataSchema,
+});
+
+export const forEachCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("for_each"),
+  position: positionSchema,
+  data: forEachNodeDataSchema,
+});
+
 export const canvasNodeSchema = z.discriminatedUnion("type", [
   startCanvasNodeSchema,
   triggerCanvasNodeSchema,
@@ -265,6 +373,12 @@ export const canvasNodeSchema = z.discriminatedUnion("type", [
   loopCanvasNodeSchema,
   toolCanvasNodeSchema,
   approvalCanvasNodeSchema,
+  knowledgeCanvasNodeSchema,
+  slackCanvasNodeSchema,
+  emailCanvasNodeSchema,
+  sheetsCanvasNodeSchema,
+  httpRequestCanvasNodeSchema,
+  forEachCanvasNodeSchema,
 ]);
 export type CanvasNode = z.infer<typeof canvasNodeSchema>;
 export type CanvasNodeType = CanvasNode["type"];

@@ -24,10 +24,13 @@ model User {
   accounts      Account[]
   agents        Agent[]
   conversations Conversation[]
-  webhooks      AgentWebhook[]
-  schedules     AgentSchedule[]
-  runs          Run[]
-  credentials   Credential[]
+  webhooks       AgentWebhook[]
+  schedules      AgentSchedule[]
+  runs           Run[]
+  credentials    Credential[]
+  knowledgeBases KnowledgeBase[]
+  documents      KnowledgeDocument[]
+  chunks         KnowledgeChunk[]
 
   @@unique([email])
   @@map("user")
@@ -44,6 +47,8 @@ model Agent {
   starterPrompts  Json            @default("[]")
   draftDefinition Json
   canvas          Json            @default("{}")
+  publishedCanvas Json?           @map("published_canvas")
+  publishedAt     DateTime?       @map("published_at")
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
   user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -51,6 +56,7 @@ model Agent {
   webhook         AgentWebhook?
   schedules       AgentSchedule[]
   runs            Run[]
+  versions        AgentVersion[]
 
   @@index([userId])
   @@map("agent")
@@ -265,4 +271,73 @@ model Credential {
 
   @@index([userId])
   @@map("credential")
+}
+
+model AgentVersion {
+  id        String   @id @default(cuid())
+  agentId   String   @map("agent_id")
+  version   Int
+  note      String   @default("")
+  canvas    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, version])
+  @@index([agentId, createdAt])
+  @@map("agent_version")
+}
+
+model KnowledgeBase {
+  id          String              @id @default(cuid())
+  userId      String              @map("user_id")
+  name        String
+  description String              @default("")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents   KnowledgeDocument[]
+  chunks      KnowledgeChunk[]
+
+  @@index([userId])
+  @@map("knowledge_base")
+}
+
+model KnowledgeDocument {
+  id         String           @id @default(cuid())
+  kbId       String           @map("kb_id")
+  userId     String           @map("user_id")
+  name       String
+  mimeType   String           @map("mime_type")
+  sizeBytes  Int              @map("size_bytes")
+  status     String           @default("processing")
+  error      String?
+  chunkCount Int              @default(0) @map("chunk_count")
+  createdAt  DateTime         @default(now()) @map("created_at")
+  kb         KnowledgeBase    @relation(fields: [kbId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks     KnowledgeChunk[]
+
+  @@index([kbId])
+  @@index([userId])
+  @@map("knowledge_document")
+}
+
+model KnowledgeChunk {
+  id         String                       @id @default(cuid())
+  kbId       String                       @map("kb_id")
+  documentId String                       @map("document_id")
+  userId     String                       @map("user_id")
+  sourceName String                       @map("source_name")
+  chunkIndex Int                          @map("chunk_index")
+  content    String
+  embedding  Unsupported("vector(1024)")
+  createdAt  DateTime                     @default(now()) @map("created_at")
+  kb         KnowledgeBase                @relation(fields: [kbId], references: [id], onDelete: Cascade)
+  document   KnowledgeDocument            @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user       User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([kbId])
+  @@index([documentId])
+  @@index([userId])
+  @@map("knowledge_chunk")
 }
