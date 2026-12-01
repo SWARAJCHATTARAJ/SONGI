@@ -1,13 +1,19 @@
 "use client";
 
 import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { AlertCircleIcon } from "@hugeicons/core-free-icons";
 import { AgentFace } from "@/components/agent-face";
+import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { PROVIDER_LABELS } from "@/modules/builder/lib/models";
+import {
+  modelSupportsTools,
+  PROVIDER_LABELS,
+} from "@/modules/builder/lib/models";
 import type { FlowNode } from "@/modules/builder/lib/serialize";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 import { agentNodeDataSchema } from "@/modules/workflows/lib/schema";
+import { NodeShell } from "./node-shell";
 
 export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
   const activeNodeId = useCanvasStore((s) => s.activeNodeId);
@@ -19,20 +25,22 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
     ? parsed.data
     : agentNodeDataSchema.parse({});
 
-  const isRunningThis = isRunActive && (activeNodeId === id || activeNodeId === null);
+  const isRunningThis = isRunActive && activeNodeId === id;
   const faceState = isRunningThis
     ? "thinking"
     : runFaceState === "done" || runFaceState === "error"
       ? runFaceState
       : "idle";
 
+  const toolWarning =
+    nodeData.tools.length > 0 &&
+    !modelSupportsTools(nodeData.provider, nodeData.modelId);
+
   return (
-    <div
-      className={cn(
-        "w-68 rounded-card border-2 border-outline bg-tangerine p-3.5 text-ink-dark shadow-hard transition-transform",
-        selected && "outline-[3px] outline-lemon outline-offset-[3px]",
-        isRunningThis && "ring-[3px] ring-cream"
-      )}
+    <NodeShell
+      selected={selected}
+      running={isRunningThis}
+      className="w-68 bg-tangerine p-3.5 text-ink-dark"
     >
       <Handle
         type="target"
@@ -60,6 +68,13 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
         <p className="mt-2.5 line-clamp-2 rounded-control border-2 border-ink-dark bg-cream/90 px-2.5 py-1.5 text-xs font-medium text-ink-dark">
           {nodeData.instructions}
         </p>
+      )}
+
+      {toolWarning && (
+        <div className="mt-2 flex items-center gap-1.5 rounded-control border-2 border-ink-dark bg-lemon px-2 py-1 text-[10px] font-bold text-ink-dark">
+          <AppIcon icon={AlertCircleIcon} className="size-3 shrink-0" />
+          Model lacks tool calling
+        </div>
       )}
 
       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -101,6 +116,6 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
         position={Position.Right}
         className="size-3.5! border-2! border-ink-dark! bg-cream!"
       />
-    </div>
+    </NodeShell>
   );
 }

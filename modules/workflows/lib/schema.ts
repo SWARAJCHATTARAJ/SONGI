@@ -91,6 +91,84 @@ export const endNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("End"),
 });
 
+export const routerRouteSchema = z.object({
+  id: z.string().trim().min(1),
+  label: z.string().trim().min(1).max(40),
+  condition: z.string().trim().default(""),
+});
+export type RouterRoute = z.infer<typeof routerRouteSchema>;
+
+export const routerNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Router"),
+  mode: z.enum(["rule", "llm"]).default("rule"),
+  provider: llmProviderSchema.default("groq"),
+  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  instructions: z
+    .string()
+    .default("Choose the best matching branch for the user request."),
+  routes: z
+    .array(routerRouteSchema)
+    .min(1)
+    .max(8)
+    .default([
+      { id: "route-1", label: "branch_a", condition: "" },
+      { id: "route-2", label: "branch_b", condition: "" },
+    ]),
+  maxIterations: z.number().int().min(1).max(10).default(3),
+});
+export type RouterNodeData = z.infer<typeof routerNodeDataSchema>;
+
+export const supervisorNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Supervisor"),
+  provider: llmProviderSchema.default("groq"),
+  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  instructions: z
+    .string()
+    .default(
+      "Coordinate the worker agents to complete the task, then choose FINISH."
+    ),
+  maxSteps: z.number().int().min(1).max(15).default(5),
+});
+export type SupervisorNodeData = z.infer<typeof supervisorNodeDataSchema>;
+
+export const mergeNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Merge"),
+  mode: z.enum(["concat", "summarize"]).default("concat"),
+  provider: llmProviderSchema.default("groq"),
+  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  instructions: z
+    .string()
+    .default("Combine the outputs from all branches into one clear answer."),
+});
+export type MergeNodeData = z.infer<typeof mergeNodeDataSchema>;
+
+export const loopNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Loop"),
+  maxIterations: z.number().int().min(1).max(10).default(3),
+  exitCondition: z.string().trim().default(""),
+});
+export type LoopNodeData = z.infer<typeof loopNodeDataSchema>;
+
+export const toolNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Tool"),
+  toolId: z.string().trim().min(1).default("weather"),
+  inputMapping: z.record(z.string(), z.string()).default({ city: "{{input}}" }),
+  toolConfig: z.record(z.string(), z.unknown()).default({}),
+  github: githubConfigSchema.optional(),
+});
+export type ToolNodeData = z.infer<typeof toolNodeDataSchema>;
+
+export const approvalNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Approval"),
+  prompt: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .default("Approve continuing this workflow?"),
+});
+export type ApprovalNodeData = z.infer<typeof approvalNodeDataSchema>;
+
 export const startCanvasNodeSchema = z.object({
   id: z.string().min(1),
   type: z.literal("start"),
@@ -112,12 +190,61 @@ export const endCanvasNodeSchema = z.object({
   data: endNodeDataSchema,
 });
 
+export const routerCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("router"),
+  position: positionSchema,
+  data: routerNodeDataSchema,
+});
+
+export const supervisorCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("supervisor"),
+  position: positionSchema,
+  data: supervisorNodeDataSchema,
+});
+
+export const mergeCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("merge"),
+  position: positionSchema,
+  data: mergeNodeDataSchema,
+});
+
+export const loopCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("loop"),
+  position: positionSchema,
+  data: loopNodeDataSchema,
+});
+
+export const toolCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("tool"),
+  position: positionSchema,
+  data: toolNodeDataSchema,
+});
+
+export const approvalCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("approval"),
+  position: positionSchema,
+  data: approvalNodeDataSchema,
+});
+
 export const canvasNodeSchema = z.discriminatedUnion("type", [
   startCanvasNodeSchema,
   agentCanvasNodeSchema,
   endCanvasNodeSchema,
+  routerCanvasNodeSchema,
+  supervisorCanvasNodeSchema,
+  mergeCanvasNodeSchema,
+  loopCanvasNodeSchema,
+  toolCanvasNodeSchema,
+  approvalCanvasNodeSchema,
 ]);
 export type CanvasNode = z.infer<typeof canvasNodeSchema>;
+export type CanvasNodeType = CanvasNode["type"];
 
 export const canvasEdgeSchema = z.object({
   id: z.string().min(1),
@@ -125,6 +252,7 @@ export const canvasEdgeSchema = z.object({
   target: z.string().min(1),
   sourceHandle: z.string().nullable().optional(),
   targetHandle: z.string().nullable().optional(),
+  label: z.string().optional(),
 });
 export type CanvasEdge = z.infer<typeof canvasEdgeSchema>;
 
@@ -144,6 +272,7 @@ export type CanvasState = z.infer<typeof canvasStateSchema>;
 export const toolEventSchema = z.object({
   id: z.string().min(1),
   nodeId: z.string().optional(),
+  nodeName: z.string().optional(),
   toolName: z.string().min(1),
   status: z.enum(["running", "completed", "error"]),
   input: z.unknown().optional(),
@@ -157,16 +286,47 @@ export type ToolEvent = z.infer<typeof toolEventSchema>;
 
 export const toolEventsSchema = z.array(toolEventSchema).default([]);
 
-export const runAgentRequestSchema = z.object({
-  message: z.string().trim().min(1, "Message is required").max(8000),
-  conversationId: z.string().trim().min(1).optional(),
+export const messageNodeSegmentSchema = z.object({
+  nodeId: z.string(),
+  nodeName: z.string(),
+  content: z.string(),
 });
+export type MessageNodeSegment = z.infer<typeof messageNodeSegmentSchema>;
+
+export const messageMetadataSchema = z.object({
+  nodeSegments: z.array(messageNodeSegmentSchema).optional(),
+  pendingApproval: z
+    .object({
+      threadId: z.string(),
+      nodeId: z.string(),
+      label: z.string(),
+      prompt: z.string(),
+      resolved: z.boolean().optional(),
+      approved: z.boolean().optional(),
+    })
+    .optional(),
+});
+export type MessageMetadata = z.infer<typeof messageMetadataSchema>;
+
+export const runAgentRequestSchema = z.union([
+  z.object({
+    message: z.string().trim().min(1, "Message is required").max(8000),
+    conversationId: z.string().trim().min(1).optional(),
+  }),
+  z.object({
+    conversationId: z.string().trim().min(1),
+    resume: z.object({
+      threadId: z.string().trim().min(1),
+      approved: z.boolean(),
+    }),
+  }),
+]);
 
 export const createAgentInputSchema = z.object({
   templateId: z.string().trim().min(1).optional(),
   name: z.string().trim().min(1, "Agent name is required").max(80),
   description: z.string().trim().max(300).default(""),
-  icon: z.string().trim().min(1).max(32).default("🤖"),
+  icon: z.string().trim().min(1).max(32).default("face"),
   welcomeMessage: z.string().trim().max(500).default(""),
   starterPrompts: starterPromptsSchema.optional(),
 });

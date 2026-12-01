@@ -114,7 +114,7 @@ export async function createAgentAction(
       template?.definition ?? {}
     );
     const validatedCanvas = canvasStateSchema.parse(
-      definitionToDefaultCanvas(validatedDefinition)
+      template?.canvas ?? definitionToDefaultCanvas(validatedDefinition)
     );
     const validatedPrompts = starterPromptsSchema.parse(
       input.starterPrompts ?? template?.starterPrompts ?? []

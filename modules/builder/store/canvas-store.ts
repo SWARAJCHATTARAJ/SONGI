@@ -15,7 +15,15 @@ import {
 } from "@/modules/builder/lib/serialize";
 import {
   agentNodeDataSchema,
-  type AgentNodeData,
+  approvalNodeDataSchema,
+  endNodeDataSchema,
+  loopNodeDataSchema,
+  mergeNodeDataSchema,
+  routerNodeDataSchema,
+  startNodeDataSchema,
+  supervisorNodeDataSchema,
+  toolNodeDataSchema,
+  type CanvasNodeType,
   type CanvasState,
 } from "@/modules/workflows/lib/schema";
 
@@ -33,12 +41,9 @@ type CanvasStoreState = {
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
   onConnect: (connection: Connection) => void;
   selectNode: (nodeId: string | null) => void;
-  addNode: (type: "start" | "agent" | "end") => void;
+  addNode: (type: CanvasNodeType) => void;
   deleteNode: (nodeId: string) => void;
-  updateNodeData: (
-    nodeId: string,
-    patch: Partial<AgentNodeData> | { label: string }
-  ) => void;
+  updateNodeData: (nodeId: string, patch: Record<string, unknown>) => void;
   markSaved: () => void;
   setRunVisualState: (patch: {
     isRunActive?: boolean;
@@ -51,6 +56,56 @@ function createNodeId(type: string): string {
   return `${type}-${Date.now().toString(36)}-${Math.random()
     .toString(36)
     .slice(2, 6)}`;
+}
+
+function defaultNodeData(
+  type: CanvasNodeType,
+  existingNodes: FlowNode[]
+): Record<string, unknown> {
+  const count = existingNodes.filter((n) => n.type === type).length + 1;
+  switch (type) {
+    case "start":
+      return startNodeDataSchema.parse({ label: "Start" });
+    case "end":
+      return endNodeDataSchema.parse({ label: "End" });
+    case "agent":
+      return agentNodeDataSchema.parse({ label: `Agent ${count}` });
+    case "router":
+      return routerNodeDataSchema.parse({ label: `Router ${count}` });
+    case "supervisor":
+      return supervisorNodeDataSchema.parse({ label: `Supervisor ${count}` });
+    case "merge":
+      return mergeNodeDataSchema.parse({ label: `Merge ${count}` });
+    case "loop":
+      return loopNodeDataSchema.parse({ label: `Loop ${count}` });
+    case "tool":
+      return toolNodeDataSchema.parse({ label: `Tool ${count}` });
+    case "approval":
+      return approvalNodeDataSchema.parse({ label: `Approval ${count}` });
+  }
+}
+
+function resolveEdgeLabel(
+  sourceNode: FlowNode | undefined,
+  sourceHandle: string | null | undefined
+): string | undefined {
+  if (!sourceNode || !sourceHandle) return undefined;
+  if (sourceNode.type === "router") {
+    const parsed = routerNodeDataSchema.safeParse(sourceNode.data);
+    if (sourceHandle === "default") return "default";
+    if (parsed.success) {
+      const route = parsed.data.routes.find((r) => r.id === sourceHandle);
+      return route?.label ?? sourceHandle;
+    }
+  }
+  if (
+    sourceNode.type === "supervisor" ||
+    sourceNode.type === "loop" ||
+    sourceNode.type === "approval"
+  ) {
+    return sourceHandle;
+  }
+  return undefined;
 }
 
 export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
@@ -101,17 +156,22 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   },
 
   onConnect: (connection) => {
-    set((state) => ({
-      edges: addEdge(
-        {
-          ...connection,
-          type: "songi",
-          id: `edge-${connection.source}-${connection.target}-${Date.now().toString(36)}`,
-        },
-        state.edges
-      ),
-      isDirty: true,
-    }));
+    set((state) => {
+      const sourceNode = state.nodes.find((n) => n.id === connection.source);
+      const label = resolveEdgeLabel(sourceNode, connection.sourceHandle);
+      return {
+        edges: addEdge(
+          {
+            ...connection,
+            type: "songi",
+            label,
+            id: `edge-${connection.source}-${connection.sourceHandle ?? "out"}-${connection.target}-${Date.now().toString(36)}`,
+          },
+          state.edges
+        ),
+        isDirty: true,
+      };
+    });
   },
 
   selectNode: (nodeId) => {
@@ -123,20 +183,11 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const id = createNodeId(type);
     const offset = (nodes.length % 5) * 40;
 
-    const data: Record<string, unknown> =
-      type === "start"
-        ? { label: "Start" }
-        : type === "end"
-          ? { label: "End" }
-          : agentNodeDataSchema.parse({
-              label: `Agent ${nodes.filter((n) => n.type === "agent").length + 1}`,
-            });
-
     const newNode: FlowNode = {
       id,
       type,
       position: { x: 240 + offset, y: 120 + offset },
-      data,
+      data: defaultNodeData(type, nodes),
     };
 
     set({

@@ -7,18 +7,29 @@ import {
 } from "@langchain/core/messages";
 import type { StructuredToolInterface } from "@langchain/core/tools";
 import { buildToolsForAgent } from "@/modules/tools/lib/registry";
-import type { AgentNodeData, ToolEvent } from "@/modules/workflows/lib/schema";
+import type {
+  AgentNodeData,
+  CanvasNodeType,
+  MessageNodeSegment,
+  ToolEvent,
+} from "@/modules/workflows/lib/schema";
 import { createChatModel } from "./llm-factory";
 
 export type StreamEmitter = (
   event:
-    | { type: "node_start"; nodeId: string; label: string }
-    | { type: "token"; delta: string }
+    | {
+        type: "node_start";
+        nodeId: string;
+        label: string;
+        nodeType: CanvasNodeType;
+      }
+    | { type: "node_end"; nodeId: string; label: string }
+    | { type: "token"; nodeId: string; nodeName: string; delta: string }
     | { type: "tool_start"; event: ToolEvent }
     | { type: "tool_end"; event: ToolEvent }
 ) => void;
 
-function extractTextContent(content: unknown): string {
+export function extractTextContent(content: unknown): string {
   if (typeof content === "string") {
     return content;
   }
@@ -43,7 +54,7 @@ function extractTextContent(content: unknown): string {
   return "";
 }
 
-function formatToolResult(raw: unknown): string {
+export function formatToolResult(raw: unknown): string {
   if (typeof raw === "string") return raw;
   try {
     return JSON.stringify(raw);
@@ -60,13 +71,29 @@ export async function runAgentNode(params: {
   signal?: AbortSignal;
   emit?: StreamEmitter;
   collectedToolEvents: ToolEvent[];
+  collectedSegments?: MessageNodeSegment[];
+  modelFactory?: typeof createChatModel;
 }): Promise<{ aiMessage: AIMessage; text: string }> {
-  const { nodeId, data, messages, userId, signal, emit, collectedToolEvents } =
-    params;
+  const {
+    nodeId,
+    data,
+    messages,
+    userId,
+    signal,
+    emit,
+    collectedToolEvents,
+    collectedSegments,
+    modelFactory = createChatModel,
+  } = params;
 
-  emit?.({ type: "node_start", nodeId, label: data.label });
+  emit?.({
+    type: "node_start",
+    nodeId,
+    label: data.label,
+    nodeType: "agent",
+  });
 
-  const chatModel = createChatModel({
+  const chatModel = modelFactory({
     provider: data.provider,
     modelId: data.modelId,
   });
@@ -107,7 +134,12 @@ export async function runAgentNode(params: {
       const delta = extractTextContent(chunk.content);
       if (delta) {
         turnText += delta;
-        emit?.({ type: "token", delta });
+        emit?.({
+          type: "token",
+          nodeId,
+          nodeName: data.label,
+          delta,
+        });
       }
     }
 
@@ -120,13 +152,25 @@ export async function runAgentNode(params: {
 
     if (toolCalls.length === 0) {
       finalText = turnText || extractTextContent(aiMsg.content);
-      return { aiMessage: aiMsg, text: finalText };
+      collectedSegments?.push({
+        nodeId,
+        nodeName: data.label,
+        content: finalText,
+      });
+      emit?.({ type: "node_end", nodeId, label: data.label });
+      return { aiMessage: new AIMessage(finalText), text: finalText };
     }
 
     if (toolCallsExecuted >= data.maxToolCalls) {
       finalText =
         turnText ||
         "Reached the configured maximum number of tool calls before completing.";
+      collectedSegments?.push({
+        nodeId,
+        nodeName: data.label,
+        content: finalText,
+      });
+      emit?.({ type: "node_end", nodeId, label: data.label });
       return {
         aiMessage: new AIMessage(finalText),
         text: finalText,
@@ -145,6 +189,7 @@ export async function runAgentNode(params: {
       const runningEvent: ToolEvent = {
         id: callId,
         nodeId,
+        nodeName: data.label,
         toolName: call.name,
         status: "running",
         input: call.args,
@@ -199,6 +244,12 @@ export async function runAgentNode(params: {
     }
   }
 
+  collectedSegments?.push({
+    nodeId,
+    nodeName: data.label,
+    content: finalText,
+  });
+  emit?.({ type: "node_end", nodeId, label: data.label });
   return {
     aiMessage: new AIMessage(finalText),
     text: finalText,

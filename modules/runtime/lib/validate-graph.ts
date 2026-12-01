@@ -1,15 +1,78 @@
-import type { CanvasNode, CanvasState } from "@/modules/workflows/lib/schema";
+import type {
+  CanvasEdge,
+  CanvasNode,
+  CanvasState,
+} from "@/modules/workflows/lib/schema";
 
 export type GraphValidationResult =
   | {
       valid: true;
       startNodeId: string;
       executionOrder: string[];
+      recommendedRecursionLimit: number;
+      hasApprovalNode: boolean;
     }
   | {
       valid: false;
       errors: string[];
     };
+
+function hasCycleInGraph(
+  nodeIds: string[],
+  adjacency: Map<string, string[]>
+): boolean {
+  const color = new Map<string, "white" | "gray" | "black">();
+  for (const id of nodeIds) {
+    color.set(id, "white");
+  }
+
+  let foundCycle = false;
+
+  function dfs(nodeId: string) {
+    if (foundCycle) return;
+    color.set(nodeId, "gray");
+    for (const next of adjacency.get(nodeId) ?? []) {
+      const state = color.get(next);
+      if (state === "gray") {
+        foundCycle = true;
+        return;
+      }
+      if (state === "white") {
+        dfs(next);
+      }
+    }
+    color.set(nodeId, "black");
+  }
+
+  for (const id of nodeIds) {
+    if (color.get(id) === "white") {
+      dfs(id);
+    }
+  }
+
+  return foundCycle;
+}
+
+function canReachTarget(
+  startId: string,
+  targetId: string,
+  adjacency: Map<string, string[]>
+): boolean {
+  const visited = new Set<string>();
+  const queue: string[] = [startId];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || visited.has(current)) continue;
+    if (current === targetId) return true;
+    visited.add(current);
+    for (const next of adjacency.get(current) ?? []) {
+      if (!visited.has(next)) {
+        queue.push(next);
+      }
+    }
+  }
+  return false;
+}
 
 export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult {
   const errors: string[] = [];
@@ -24,8 +87,10 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
   }
 
   const startNodes = canvas.nodes.filter((n) => n.type === "start");
-  const agentNodes = canvas.nodes.filter((n) => n.type === "agent");
   const endNodes = canvas.nodes.filter((n) => n.type === "end");
+  const executableNodes = canvas.nodes.filter(
+    (n) => n.type === "agent" || n.type === "supervisor" || n.type === "tool"
+  );
 
   if (startNodes.length === 0) {
     errors.push("Workflow must contain a Start node.");
@@ -33,8 +98,10 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
     errors.push("Workflow can only have one Start node.");
   }
 
-  if (agentNodes.length === 0) {
-    errors.push("Workflow must contain at least one Agent node.");
+  if (executableNodes.length === 0) {
+    errors.push(
+      "Workflow must contain at least one Agent, Supervisor, or Tool node."
+    );
   }
 
   if (endNodes.length === 0) {
@@ -42,11 +109,13 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
   }
 
   const adjacency = new Map<string, string[]>();
-  const inDegree = new Map<string, number>();
+  const outgoingEdges = new Map<string, CanvasEdge[]>();
+  const incomingEdges = new Map<string, CanvasEdge[]>();
 
   for (const node of canvas.nodes) {
     adjacency.set(node.id, []);
-    inDegree.set(node.id, 0);
+    outgoingEdges.set(node.id, []);
+    incomingEdges.set(node.id, []);
   }
 
   for (const edge of canvas.edges) {
@@ -70,8 +139,126 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
     if (targetNode?.type === "start") {
       errors.push(`Start node "${edge.target}" cannot have incoming edges.`);
     }
+
     adjacency.get(edge.source)?.push(edge.target);
-    inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) + 1);
+    outgoingEdges.get(edge.source)?.push(edge);
+    incomingEdges.get(edge.target)?.push(edge);
+  }
+
+  // Node-specific validation
+  const supervisorWorkers = new Set<string>();
+
+  for (const node of canvas.nodes) {
+    const out = outgoingEdges.get(node.id) ?? [];
+    const inc = incomingEdges.get(node.id) ?? [];
+
+    if (node.type === "router") {
+      const seenLabels = new Set<string>();
+      for (const route of node.data.routes) {
+        const lower = route.label.trim().toLowerCase();
+        if (!lower) {
+          errors.push(`Router "${node.data.label}" has an empty branch label.`);
+        } else if (lower === "default") {
+          errors.push(
+            `Router "${node.data.label}" cannot name a custom branch "default" (default is built in).`
+          );
+        } else if (seenLabels.has(lower)) {
+          errors.push(
+            `Router "${node.data.label}" has duplicate branch "${route.label}".`
+          );
+        }
+        seenLabels.add(lower);
+
+        const connected = out.some(
+          (e) => e.sourceHandle === route.id || e.sourceHandle === route.label
+        );
+        if (!connected) {
+          errors.push(
+            `Router "${node.data.label}" branch "${route.label}" is not connected.`
+          );
+        }
+      }
+
+      const hasDefault = out.some((e) => e.sourceHandle === "default");
+      if (!hasDefault) {
+        errors.push(
+          `Router "${node.data.label}" must have a connected "default" branch.`
+        );
+      }
+    }
+
+    if (node.type === "supervisor") {
+      const workerEdges = out.filter((e) => e.sourceHandle === "worker");
+      const doneEdges = out.filter((e) => e.sourceHandle === "done");
+
+      if (workerEdges.length === 0) {
+        errors.push(
+          `Supervisor "${node.data.label}" must connect to at least one worker Agent node.`
+        );
+      }
+      for (const we of workerEdges) {
+        const target = nodeMap.get(we.target);
+        if (target?.type !== "agent") {
+          errors.push(
+            `Supervisor "${node.data.label}" worker handle can only connect to Agent nodes.`
+          );
+        } else {
+          supervisorWorkers.add(target.id);
+        }
+      }
+      if (doneEdges.length === 0) {
+        errors.push(
+          `Supervisor "${node.data.label}" must connect its "done" handle.`
+        );
+      }
+    }
+
+    if (node.type === "merge" && inc.length < 2) {
+      errors.push(
+        `Merge node "${node.data.label}" needs at least 2 incoming branches.`
+      );
+    }
+
+    if (node.type === "loop") {
+      const bodyEdges = out.filter((e) => e.sourceHandle === "body");
+      const doneEdges = out.filter((e) => e.sourceHandle === "done");
+      if (bodyEdges.length === 0) {
+        errors.push(`Loop "${node.data.label}" must connect its "body" handle.`);
+      }
+      if (doneEdges.length === 0) {
+        errors.push(`Loop "${node.data.label}" must connect its "done" handle.`);
+      }
+      for (const be of bodyEdges) {
+        if (!canReachTarget(be.target, node.id, adjacency)) {
+          errors.push(
+            `Loop "${node.data.label}" body branch must return back into the Loop node.`
+          );
+        }
+      }
+    }
+
+    if (node.type === "approval") {
+      const approvedConnected = out.some(
+        (e) =>
+          e.sourceHandle === "approved" ||
+          (out.length === 1 && !e.sourceHandle)
+      );
+      if (!approvedConnected) {
+        errors.push(
+          `Approval node "${node.data.label}" must connect its "approved" handle.`
+        );
+      }
+    }
+  }
+
+  for (const workerId of supervisorWorkers) {
+    const workerOut = outgoingEdges.get(workerId) ?? [];
+    if (workerOut.length > 0) {
+      const workerNode = nodeMap.get(workerId);
+      errors.push(
+        `Supervisor worker "${workerNode?.data.label ?? workerId}" returns to its Supervisor automatically and cannot have outgoing edges.`
+      );
+    }
   }
 
   if (errors.length > 0 || startNodes.length !== 1) {
@@ -80,7 +267,7 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
 
   const startId = startNodes[0].id;
 
-  // Reachability from Start (detect orphan nodes)
+  // Reachability from Start
   const reachable = new Set<string>();
   const bfsQueue: string[] = [startId];
   while (bfsQueue.length > 0) {
@@ -107,64 +294,73 @@ export function validateCanvasGraph(canvas: CanvasState): GraphValidationResult 
     errors.push("Start node must connect through to an End node.");
   }
 
-  // Cycle detection via 3-color DFS
-  const color = new Map<string, "white" | "gray" | "black">();
+  // Guarded cycle check:
+  // Removing outgoing edges from Router nodes and "body" edges from Loop nodes
+  // must leave a strict DAG. Any remaining cycle is an unguarded cycle.
+  const unguardedAdjacency = new Map<string, string[]>();
   for (const node of canvas.nodes) {
-    color.set(node.id, "white");
+    unguardedAdjacency.set(node.id, []);
+  }
+  for (const edge of canvas.edges) {
+    const sourceNode = nodeMap.get(edge.source);
+    if (!sourceNode) continue;
+    if (sourceNode.type === "router") continue;
+    if (sourceNode.type === "loop" && edge.sourceHandle === "body") continue;
+    unguardedAdjacency.get(edge.source)?.push(edge.target);
   }
 
-  let hasCycle = false;
-  function dfs(nodeId: string) {
-    if (hasCycle) return;
-    color.set(nodeId, "gray");
-    for (const next of adjacency.get(nodeId) ?? []) {
-      const nextColor = color.get(next);
-      if (nextColor === "gray") {
-        hasCycle = true;
-        return;
-      }
-      if (nextColor === "white") {
-        dfs(next);
-      }
-    }
-    color.set(nodeId, "black");
-  }
-
-  for (const node of canvas.nodes) {
-    if (color.get(node.id) === "white") {
-      dfs(node.id);
-    }
-  }
-
-  if (hasCycle) {
-    errors.push("Workflow graph contains a cycle; remove circular connections.");
+  if (
+    hasCycleInGraph(
+      canvas.nodes.map((n) => n.id),
+      unguardedAdjacency
+    )
+  ) {
+    errors.push(
+      "Unguarded cycle detected. Loops are only allowed through a Router or Loop node with max iterations."
+    );
   }
 
   if (errors.length > 0) {
     return { valid: false, errors };
   }
 
-  // Topological order of reachable nodes
+  // Deterministic execution order (BFS from Start for UI/inspection)
   const order: string[] = [];
-  const remainingInDegree = new Map(inDegree);
-  const topoQueue: string[] = [startId];
-
-  while (topoQueue.length > 0) {
-    const current = topoQueue.shift();
-    if (!current) continue;
+  const visitedOrder = new Set<string>();
+  const orderQueue: string[] = [startId];
+  while (orderQueue.length > 0) {
+    const current = orderQueue.shift();
+    if (!current || visitedOrder.has(current)) continue;
+    visitedOrder.add(current);
     order.push(current);
     for (const next of adjacency.get(current) ?? []) {
-      const nextDeg = (remainingInDegree.get(next) ?? 0) - 1;
-      remainingInDegree.set(next, nextDeg);
-      if (nextDeg === 0) {
-        topoQueue.push(next);
+      if (!visitedOrder.has(next)) {
+        orderQueue.push(next);
       }
     }
   }
+
+  // Compute matching LangGraph recursionLimit from bounded loop/supervisor counts
+  let loopBudget = 0;
+  for (const node of canvas.nodes) {
+    if (node.type === "loop" || node.type === "router") {
+      loopBudget += node.data.maxIterations;
+    } else if (node.type === "supervisor") {
+      loopBudget += node.data.maxSteps * 2;
+    }
+  }
+  const recommendedRecursionLimit = Math.min(
+    250,
+    Math.max(25, (loopBudget + 1) * Math.max(2, canvas.nodes.length) + 10)
+  );
+
+  const hasApprovalNode = canvas.nodes.some((n) => n.type === "approval");
 
   return {
     valid: true,
     startNodeId: startId,
     executionOrder: order,
+    recommendedRecursionLimit,
+    hasApprovalNode,
   };
 }

@@ -119,9 +119,40 @@ model Message {
   role           String
   content        String
   toolEvents     Json         @default("[]")
+  metadata       Json         @default("{}")
   createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId])
   @@map("message")
+}
+
+model WorkflowCheckpoint {
+  threadId           String   @map("thread_id")
+  checkpointNs       String   @default("") @map("checkpoint_ns")
+  checkpointId       String   @map("checkpoint_id")
+  parentCheckpointId String?  @map("parent_checkpoint_id")
+  checkpoint         Json
+  metadata           Json
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@id([threadId, checkpointNs, checkpointId])
+  @@index([threadId])
+  @@map("workflow_checkpoint")
+}
+
+model WorkflowCheckpointWrite {
+  threadId     String @map("thread_id")
+  checkpointNs String @default("") @map("checkpoint_ns")
+  checkpointId String @map("checkpoint_id")
+  taskId       String @map("task_id")
+  idx          Int
+  channel      String
+  type         String @default("json")
+  value        Json
+  taskPath     String @default("") @map("task_path")
+
+  @@id([threadId, checkpointNs, checkpointId, taskId, idx])
+  @@index([threadId, checkpointNs, checkpointId])
+  @@map("workflow_checkpoint_write")
 }

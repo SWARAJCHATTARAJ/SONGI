@@ -6,12 +6,18 @@ import {
   Add01Icon,
   AlertCircleIcon,
   ArrowLeft01Icon,
+  CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   Edit02Icon,
   FloppyDiskIcon,
+  GitBranchIcon,
+  GitMergeIcon,
   Message01Icon,
   PlayIcon,
+  RepeatIcon,
   Settings01Icon,
+  UserGroupIcon,
+  Wrench01Icon,
 } from "@hugeicons/core-free-icons";
 import { AgentFace, getAgentTone } from "@/components/agent-face";
 import { AppIcon } from "@/components/app-icon";
@@ -28,6 +34,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -181,11 +188,11 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
           {graphStatus && !graphStatus.valid && (
             <Badge
               variant="destructive"
-              className="gap-1 rotate-1"
+              className="max-w-xs truncate rotate-1 gap-1"
               title={graphStatus.errors.join(" ")}
             >
-              <AppIcon icon={AlertCircleIcon} className="size-3" />
-              {graphStatus.errors[0]}
+              <AppIcon icon={AlertCircleIcon} className="size-3 shrink-0" />
+              <span className="truncate">{graphStatus.errors[0]}</span>
             </Badge>
           )}
 
@@ -196,27 +203,70 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
               <AppIcon icon={Add01Icon} className="size-3.5" />
               Add node
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem
-                onClick={() => addNode("start")}
-                className="cursor-pointer font-medium"
-              >
-                <AppIcon icon={PlayIcon} className="size-4" />
-                Start node
-              </DropdownMenuItem>
+            <DropdownMenuContent align="end" className="w-48">
               <DropdownMenuItem
                 onClick={() => addNode("agent")}
                 className="cursor-pointer font-medium"
               >
                 <AgentFace tone="tangerine" size={16} />
-                Agent node
+                Agent
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("router")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={GitBranchIcon} className="size-4" />
+                Router
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("supervisor")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={UserGroupIcon} className="size-4" />
+                Supervisor
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("merge")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={GitMergeIcon} className="size-4" />
+                Merge
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("loop")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={RepeatIcon} className="size-4" />
+                Loop
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("tool")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={Wrench01Icon} className="size-4" />
+                Tool
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("approval")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={CheckmarkBadge01Icon} className="size-4" />
+                Approval
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => addNode("start")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={PlayIcon} className="size-4" />
+                Start
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => addNode("end")}
                 className="cursor-pointer font-medium"
               >
                 <AppIcon icon={CheckmarkCircle02Icon} className="size-4" />
-                End node
+                End
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -253,7 +303,10 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
               }}
             >
               <TabsList className="w-full">
-                <TabsTrigger value="chat" className="flex-1 gap-1.5 text-xs font-extrabold">
+                <TabsTrigger
+                  value="chat"
+                  className="flex-1 gap-1.5 text-xs font-extrabold"
+                >
                   <AppIcon icon={Message01Icon} className="size-3.5" />
                   Chat
                 </TabsTrigger>

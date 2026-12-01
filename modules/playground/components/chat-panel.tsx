@@ -5,6 +5,7 @@ import {
   Add01Icon,
   AlertCircleIcon,
   ArrowRight01Icon,
+  CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   Delete02Icon,
   SentIcon,
@@ -44,8 +45,19 @@ import { agentQueryKeys } from "@/modules/agents/lib/query-keys";
 import type { AgentDto, MessageDto } from "@/modules/agents/lib/serializers";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 import { streamAgentRun } from "@/modules/playground/lib/stream-client";
-import type { ToolEvent } from "@/modules/workflows/lib/schema";
+import type {
+  MessageNodeSegment,
+  ToolEvent,
+} from "@/modules/workflows/lib/schema";
 import { useQueryClient } from "@tanstack/react-query";
+
+type PendingApprovalState = {
+  conversationId: string;
+  threadId: string;
+  nodeId: string;
+  label: string;
+  prompt: string;
+};
 
 function ToolEventsTrace({ events }: { events: ToolEvent[] }) {
   if (events.length === 0) return null;
@@ -79,6 +91,11 @@ function ToolEventsTrace({ events }: { events: ToolEvent[] }) {
               <span className="truncate font-mono text-xs font-medium text-foreground">
                 {ev.toolName}
               </span>
+              {ev.nodeName && (
+                <Badge variant="outline" className="h-4 px-1.5 text-[9px]">
+                  {ev.nodeName}
+                </Badge>
+              )}
               {ev.durationMs !== undefined && (
                 <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
                   {ev.durationMs}ms
@@ -134,6 +151,44 @@ function ToolEventsTrace({ events }: { events: ToolEvent[] }) {
   );
 }
 
+function NodeSegmentsList({
+  segments,
+  fallbackContent,
+}: {
+  segments?: MessageNodeSegment[];
+  fallbackContent: string;
+}) {
+  if (segments && segments.length > 0) {
+    return (
+      <div className="flex flex-col gap-2.5">
+        {segments.map((seg, idx) => (
+          <div key={`${seg.nodeId}-${idx}`} className="flex flex-col gap-1">
+            <Badge
+              variant="tangerine"
+              className="-rotate-1 self-start text-[10px]"
+            >
+              {seg.nodeName}
+            </Badge>
+            <Bubble variant="cream" align="start">
+              <BubbleContent className="whitespace-pre-wrap">
+                {seg.content}
+              </BubbleContent>
+            </Bubble>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <Bubble variant="cream" align="start">
+      <BubbleContent className="whitespace-pre-wrap">
+        {fallbackContent}
+      </BubbleContent>
+    </Bubble>
+  );
+}
+
 export function ChatPanel({
   agent,
   hasUnsavedChanges,
@@ -160,8 +215,13 @@ export function ChatPanel({
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(
     null
   );
-  const [streamingContent, setStreamingContent] = useState("");
+  const [streamingSegments, setStreamingSegments] = useState<
+    MessageNodeSegment[]
+  >([]);
   const [streamingTools, setStreamingTools] = useState<ToolEvent[]>([]);
+  const [activeNodeLabel, setActiveNodeLabel] = useState<string | null>(null);
+  const [pendingApproval, setPendingApproval] =
+    useState<PendingApprovalState | null>(null);
 
   useEffect(() => {
     return () => {
@@ -176,47 +236,83 @@ export function ChatPanel({
     conversations[0];
   const messages: MessageDto[] = activeConversation?.messages ?? [];
 
-  async function handleSend(text?: string) {
-    const prompt = (text ?? input).trim();
-    if (!prompt || isStreaming) return;
+  // Derive persisted pending approval if the latest assistant message requested one and wasn't followed by a user decision yet
+  const lastMsg = messages.at(-1);
+  const persistedApproval: PendingApprovalState | null =
+    !pendingApproval &&
+    !isStreaming &&
+    lastMsg?.role === "assistant" &&
+    lastMsg.metadata?.pendingApproval &&
+    !lastMsg.metadata.pendingApproval.resolved &&
+    activeConversation
+      ? {
+          conversationId: activeConversation.id,
+          threadId: lastMsg.metadata.pendingApproval.threadId,
+          nodeId: lastMsg.metadata.pendingApproval.nodeId,
+          label: lastMsg.metadata.pendingApproval.label,
+          prompt: lastMsg.metadata.pendingApproval.prompt,
+        }
+      : null;
 
-    if (hasUnsavedChanges) {
-      toast.add({
-        title: "Unsaved workflow edits",
-        description: "Save first so the chat uses your latest changes.",
-        type: "warning",
-      });
-    }
+  const displayedApproval = pendingApproval ?? persistedApproval;
 
+  function appendTokenSegment(nodeId: string, nodeName: string, delta: string) {
+    setStreamingSegments((prev) => {
+      const last = prev.at(-1);
+      if (last && last.nodeId === nodeId) {
+        return [
+          ...prev.slice(0, -1),
+          { ...last, content: last.content + delta },
+        ];
+      }
+      return [...prev, { nodeId, nodeName, content: delta }];
+    });
+  }
+
+  async function executeStream(opts: {
+    message?: string;
+    conversationId?: string;
+    resume?: { threadId: string; approved: boolean };
+  }) {
     if (faceResetTimerRef.current) {
       clearTimeout(faceResetTimerRef.current);
     }
 
-    setInput("");
     setIsStreaming(true);
-    setPendingUserMessage(prompt);
-    setStreamingContent("");
+    setPendingUserMessage(
+      opts.resume
+        ? opts.resume.approved
+          ? "Approved"
+          : "Rejected"
+        : (opts.message ?? null)
+    );
+    setStreamingSegments([]);
     setStreamingTools([]);
+    setActiveNodeLabel(null);
+    setPendingApproval(null);
     setRunVisualState({
       isRunActive: true,
       activeNodeId: null,
       runFaceState: "thinking",
     });
 
-    let currentConvId = activeConversation?.id;
     let sawError = false;
+    let sawInterrupt = false;
 
     try {
       await streamAgentRun({
         agentId: agent.id,
-        message: prompt,
-        conversationId: currentConvId,
+        message: opts.message,
+        conversationId: opts.conversationId,
+        resume: opts.resume,
         onEvent: (event) => {
           if (event.type === "meta") {
-            currentConvId = event.conversationId;
             setSelectedConversationId(event.conversationId);
+          } else if (event.type === "node_start") {
+            setActiveNodeLabel(event.label);
+            setRunVisualState({ activeNodeId: event.nodeId });
           } else if (event.type === "token") {
-            setStreamingContent((prev) => prev + event.delta);
+            appendTokenSegment(event.nodeId, event.nodeName, event.delta);
           } else if (event.type === "tool_start") {
             setStreamingTools((prev) => [...prev, event.event]);
           } else if (event.type === "tool_end") {
@@ -225,6 +321,15 @@ export function ChatPanel({
                 item.id === event.event.id ? event.event : item
               )
             );
+          } else if (event.type === "interrupt") {
+            sawInterrupt = true;
+            setPendingApproval({
+              conversationId: event.conversationId,
+              threadId: event.threadId,
+              nodeId: event.nodeId,
+              label: event.label,
+              prompt: event.prompt,
+            });
           } else if (event.type === "error") {
             sawError = true;
             toast.add({
@@ -248,23 +353,56 @@ export function ChatPanel({
     } finally {
       setIsStreaming(false);
       setPendingUserMessage(null);
-      setStreamingContent("");
+      setStreamingSegments([]);
       setStreamingTools([]);
+      setActiveNodeLabel(null);
       setRunVisualState({
         isRunActive: false,
         activeNodeId: null,
-        runFaceState: sawError ? "error" : "done",
+        runFaceState: sawError ? "error" : sawInterrupt ? "idle" : "done",
       });
-      faceResetTimerRef.current = setTimeout(
-        () => {
-          setRunVisualState({ runFaceState: "idle" });
-        },
-        sawError ? 2500 : 1000
-      );
+      if (!sawInterrupt) {
+        faceResetTimerRef.current = setTimeout(
+          () => {
+            setRunVisualState({ runFaceState: "idle" });
+          },
+          sawError ? 2500 : 1000
+        );
+      }
       await queryClient.invalidateQueries({
         queryKey: agentQueryKeys.conversations(agent.id),
       });
     }
+  }
+
+  async function handleSend(text?: string) {
+    const prompt = (text ?? input).trim();
+    if (!prompt || isStreaming) return;
+
+    if (hasUnsavedChanges) {
+      toast.add({
+        title: "Unsaved workflow edits",
+        description: "Save first so the chat uses your latest changes.",
+        type: "warning",
+      });
+    }
+
+    setInput("");
+    await executeStream({
+      message: prompt,
+      conversationId: activeConversation?.id,
+    });
+  }
+
+  async function handleApprovalDecision(approved: boolean) {
+    if (!displayedApproval || isStreaming) return;
+    await executeStream({
+      conversationId: displayedApproval.conversationId,
+      resume: {
+        threadId: displayedApproval.threadId,
+        approved,
+      },
+    });
   }
 
   return (
@@ -375,14 +513,18 @@ export function ChatPanel({
                   {msg.role === "assistant" && (
                     <ToolEventsTrace events={msg.toolEvents} />
                   )}
-                  <Bubble
-                    variant={msg.role === "user" ? "default" : "cream"}
-                    align={msg.role === "user" ? "end" : "start"}
-                  >
-                    <BubbleContent className="whitespace-pre-wrap">
-                      {msg.content}
-                    </BubbleContent>
-                  </Bubble>
+                  {msg.role === "user" ? (
+                    <Bubble variant="default" align="end">
+                      <BubbleContent className="whitespace-pre-wrap">
+                        {msg.content}
+                      </BubbleContent>
+                    </Bubble>
+                  ) : (
+                    <NodeSegmentsList
+                      segments={msg.metadata?.nodeSegments}
+                      fallbackContent={msg.content}
+                    />
+                  )}
                 </MessageContent>
               </Message>
             ))}
@@ -406,17 +548,59 @@ export function ChatPanel({
                 </MessageAvatar>
                 <MessageContent>
                   <ToolEventsTrace events={streamingTools} />
-                  <Bubble variant="cream" align="start">
-                    <BubbleContent className="whitespace-pre-wrap">
-                      {streamingContent || (
+                  {streamingSegments.length > 0 ? (
+                    <NodeSegmentsList
+                      segments={streamingSegments}
+                      fallbackContent=""
+                    />
+                  ) : (
+                    <Bubble variant="cream" align="start">
+                      <BubbleContent className="whitespace-pre-wrap">
                         <span className="inline-flex items-center gap-2 font-mono text-xs text-ink-dark">
-                          <Spinner className="size-3.5" /> Thinking...
+                          <Spinner className="size-3.5" />
+                          {activeNodeLabel
+                            ? `Running ${activeNodeLabel}...`
+                            : "Thinking..."}
                         </span>
-                      )}
-                    </BubbleContent>
-                  </Bubble>
+                      </BubbleContent>
+                    </Bubble>
+                  )}
                 </MessageContent>
               </Message>
+            )}
+
+            {displayedApproval && (
+              <div className="rounded-card border-2 border-outline bg-lemon p-3.5 text-ink-dark shadow-hard-sm">
+                <div className="flex items-center gap-2">
+                  <AppIcon icon={CheckmarkBadge01Icon} className="size-4" />
+                  <p className="font-heading text-sm font-extrabold">
+                    {displayedApproval.label}
+                  </p>
+                </div>
+                <p className="mt-1 text-xs font-medium">
+                  {displayedApproval.prompt}
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    type="button"
+                    variant="mint"
+                    size="sm"
+                    disabled={isStreaming}
+                    onClick={() => void handleApprovalDecision(true)}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    disabled={isStreaming}
+                    onClick={() => void handleApprovalDecision(false)}
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </div>
             )}
           </MessageGroup>
         )}
@@ -440,15 +624,21 @@ export function ChatPanel({
                 void handleSend();
               }
             }}
-            placeholder="Say hi to your agent..."
-            disabled={isStreaming}
+            placeholder={
+              displayedApproval
+                ? "Approve or reject above to continue..."
+                : "Say hi to your agent..."
+            }
+            disabled={isStreaming || Boolean(displayedApproval)}
             className="min-h-11 resize-none text-sm"
           />
           <Button
             type="submit"
             variant="tangerine"
             size="icon-lg"
-            disabled={isStreaming || !input.trim()}
+            disabled={
+              isStreaming || !input.trim() || Boolean(displayedApproval)
+            }
             aria-label="Send message"
           >
             {isStreaming ? (

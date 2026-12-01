@@ -25,10 +25,12 @@ export function canvasStateToFlow(state: CanvasState): {
     })),
     edges: state.edges.map((edge) => ({
       id: edge.id,
+      type: "songi",
       source: edge.source,
       target: edge.target,
       sourceHandle: edge.sourceHandle ?? undefined,
       targetHandle: edge.targetHandle ?? undefined,
+      label: edge.label,
     })),
     viewport: state.viewport,
   };
@@ -52,6 +54,7 @@ export function flowToCanvasState(
     target: edge.target,
     sourceHandle: edge.sourceHandle ?? null,
     targetHandle: edge.targetHandle ?? null,
+    label: typeof edge.label === "string" ? edge.label : undefined,
   }));
 
   return canvasStateSchema.parse({

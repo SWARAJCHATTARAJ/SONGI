@@ -2,10 +2,12 @@ import type { Agent, Conversation, Message } from "@/lib/generated/prisma/client
 import { ensureCanvasState } from "@/modules/workflows/lib/migrate-v1";
 import {
   agentDefinitionSchema,
+  messageMetadataSchema,
   starterPromptsSchema,
   toolEventsSchema,
   type AgentDefinition,
   type CanvasState,
+  type MessageMetadata,
   type StarterPrompts,
   type ToolEvent,
 } from "@/modules/workflows/lib/schema";
@@ -31,6 +33,7 @@ export type MessageDto = {
   role: "user" | "assistant" | "system";
   content: string;
   toolEvents: ToolEvent[];
+  metadata: MessageMetadata;
   createdAt: string;
 };
 
@@ -74,6 +77,9 @@ export function parseMessageRecord(row: Message): MessageDto {
   const parsedEvents = toolEventsSchema.safeParse(
     Array.isArray(row.toolEvents) ? row.toolEvents : []
   );
+  const parsedMeta = messageMetadataSchema.safeParse(
+    row.metadata && typeof row.metadata === "object" ? row.metadata : {}
+  );
 
   const role =
     row.role === "assistant" || row.role === "system" ? row.role : "user";
@@ -84,6 +90,7 @@ export function parseMessageRecord(row: Message): MessageDto {
     role,
     content: row.content,
     toolEvents: parsedEvents.success ? parsedEvents.data : [],
+    metadata: parsedMeta.success ? parsedMeta.data : {},
     createdAt: row.createdAt.toISOString(),
   };
 }

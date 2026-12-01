@@ -1,34 +1,61 @@
-import type { ToolEvent } from "@/modules/workflows/lib/schema";
+import type {
+  CanvasNodeType,
+  MessageNodeSegment,
+  ToolEvent,
+} from "@/modules/workflows/lib/schema";
 
 export type AgentStreamEvent =
   | { type: "meta"; conversationId: string }
-  | { type: "node_start"; nodeId: string; label: string }
-  | { type: "token"; delta: string }
+  | {
+      type: "node_start";
+      nodeId: string;
+      label: string;
+      nodeType: CanvasNodeType;
+    }
+  | { type: "node_end"; nodeId: string; label: string }
+  | { type: "token"; nodeId: string; nodeName: string; delta: string }
   | { type: "tool_start"; event: ToolEvent }
   | { type: "tool_end"; event: ToolEvent }
+  | {
+      type: "interrupt";
+      conversationId: string;
+      threadId: string;
+      nodeId: string;
+      label: string;
+      prompt: string;
+    }
   | {
       type: "done";
       conversationId: string;
       messageId: string;
       content: string;
       toolEvents: ToolEvent[];
+      nodeSegments: MessageNodeSegment[];
     }
   | { type: "error"; error: string };
 
 export async function streamAgentRun(params: {
   agentId: string;
-  message: string;
+  message?: string;
   conversationId?: string;
+  resume?: { threadId: string; approved: boolean };
   signal?: AbortSignal;
   onEvent: (event: AgentStreamEvent) => void;
 }): Promise<void> {
+  const payload = params.resume
+    ? {
+        conversationId: params.conversationId,
+        resume: params.resume,
+      }
+    : {
+        message: params.message,
+        conversationId: params.conversationId,
+      };
+
   const response = await fetch(`/api/agents/${params.agentId}/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      message: params.message,
-      conversationId: params.conversationId,
-    }),
+    body: JSON.stringify(payload),
     signal: params.signal,
   });
 

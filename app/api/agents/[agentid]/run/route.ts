@@ -8,12 +8,17 @@ import type { AgentStreamEvent } from "@/modules/playground/lib/stream-client";
 import { runAgentWorkflow } from "@/modules/runtime/lib/run-agent";
 import { validateCanvasGraph } from "@/modules/runtime/lib/validate-graph";
 import {
+  messageMetadataSchema,
   runAgentRequestSchema,
   toolEventsSchema,
 } from "@/modules/workflows/lib/schema";
 
 function formatSse(event: AgentStreamEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
+}
+
+function toJsonValue(value: unknown): Prisma.InputJsonValue {
+  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
 export async function POST(
@@ -69,7 +74,10 @@ export async function POST(
       );
     }
 
-    let conversationId = parsedBody.data.conversationId;
+    const bodyData = parsedBody.data;
+    const isResume = "resume" in bodyData;
+
+    let conversationId = bodyData.conversationId;
     if (conversationId) {
       const existingConversation = await prisma.conversation.findFirst({
         where: { id: conversationId, agentId: agent.id, userId },
@@ -81,8 +89,8 @@ export async function POST(
           { status: 404 }
         );
       }
-    } else {
-      const title = parsedBody.data.message.slice(0, 60);
+    } else if (!isResume) {
+      const title = bodyData.message.slice(0, 60);
       const createdConversation = await prisma.conversation.create({
         data: {
           agentId: agent.id,
@@ -91,6 +99,11 @@ export async function POST(
         },
       });
       conversationId = createdConversation.id;
+    } else {
+      return NextResponse.json(
+        { error: "conversationId is required when resuming an approval." },
+        { status: 400 }
+      );
     }
 
     const priorMessages = await prisma.message.findMany({
@@ -99,17 +112,33 @@ export async function POST(
       select: { role: true, content: true },
     });
 
-    await prisma.message.create({
-      data: {
-        conversationId,
-        role: "user",
-        content: parsedBody.data.message,
-        toolEvents: [],
-      },
-    });
+    if (!isResume) {
+      await prisma.message.create({
+        data: {
+          conversationId,
+          role: "user",
+          content: bodyData.message,
+          toolEvents: [],
+          metadata: {},
+        },
+      });
+    } else {
+      await prisma.message.create({
+        data: {
+          conversationId,
+          role: "user",
+          content: bodyData.resume.approved ? "Approved" : "Rejected",
+          toolEvents: [],
+          metadata: {},
+        },
+      });
+    }
 
     const encoder = new TextEncoder();
     const activeConversationId = conversationId;
+    const threadId = isResume
+      ? bodyData.resume.threadId
+      : `${activeConversationId}-${Date.now().toString(36)}`;
 
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
@@ -123,21 +152,66 @@ export async function POST(
           const result = await runAgentWorkflow({
             canvas: agent.canvas,
             userId,
-            userMessage: parsedBody.data.message,
+            userMessage: isResume ? undefined : bodyData.message,
             history: priorMessages,
+            threadId,
+            resume: isResume ? bodyData.resume : undefined,
             emit: (ev) => send(ev),
           });
 
           const validatedToolEvents = toolEventsSchema.parse(result.toolEvents);
+
+          if (result.interrupted) {
+            const pendingMeta = messageMetadataSchema.parse({
+              nodeSegments: result.nodeSegments,
+              pendingApproval: {
+                threadId: result.interrupted.threadId,
+                nodeId: result.interrupted.nodeId,
+                label: result.interrupted.label,
+                prompt: result.interrupted.prompt,
+                resolved: false,
+              },
+            });
+
+            await prisma.message.create({
+              data: {
+                conversationId: activeConversationId,
+                role: "assistant",
+                content:
+                  result.content ||
+                  `Waiting for approval: ${result.interrupted.prompt}`,
+                toolEvents: toJsonValue(validatedToolEvents),
+                metadata: toJsonValue(pendingMeta),
+              },
+            });
+
+            await prisma.conversation.update({
+              where: { id: activeConversationId },
+              data: { updatedAt: new Date() },
+            });
+
+            send({
+              type: "interrupt",
+              conversationId: activeConversationId,
+              threadId: result.interrupted.threadId,
+              nodeId: result.interrupted.nodeId,
+              label: result.interrupted.label,
+              prompt: result.interrupted.prompt,
+            });
+            return;
+          }
+
+          const doneMeta = messageMetadataSchema.parse({
+            nodeSegments: result.nodeSegments,
+          });
 
           const savedAssistant = await prisma.message.create({
             data: {
               conversationId: activeConversationId,
               role: "assistant",
               content: result.content,
-              toolEvents: JSON.parse(
-                JSON.stringify(validatedToolEvents)
-              ) as Prisma.InputJsonValue,
+              toolEvents: toJsonValue(validatedToolEvents),
+              metadata: toJsonValue(doneMeta),
             },
           });
 
@@ -152,6 +226,7 @@ export async function POST(
             messageId: savedAssistant.id,
             content: result.content,
             toolEvents: validatedToolEvents,
+            nodeSegments: result.nodeSegments,
           });
         } catch (error) {
           const message =

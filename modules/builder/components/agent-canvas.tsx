@@ -8,20 +8,36 @@ import {
   Controls,
   MiniMap,
   ReactFlow,
+  type Connection,
   type EdgeTypes,
+  type IsValidConnection,
   type NodeTypes,
 } from "@xyflow/react";
 import { useTheme } from "next-themes";
+import { useCallback } from "react";
 import { AgentNode } from "@/modules/builder/components/nodes/agent-node";
+import { ApprovalNode } from "@/modules/builder/components/nodes/approval-node";
 import { EndNode } from "@/modules/builder/components/nodes/end-node";
+import { LoopNode } from "@/modules/builder/components/nodes/loop-node";
+import { MergeNode } from "@/modules/builder/components/nodes/merge-node";
+import { RouterNode } from "@/modules/builder/components/nodes/router-node";
 import { StartNode } from "@/modules/builder/components/nodes/start-node";
+import { SupervisorNode } from "@/modules/builder/components/nodes/supervisor-node";
+import { ToolNode } from "@/modules/builder/components/nodes/tool-node";
 import { SongiEdge } from "@/modules/builder/components/songi-edge";
+import type { FlowEdge } from "@/modules/builder/lib/serialize";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 
 const nodeTypes: NodeTypes = {
   start: StartNode,
   agent: AgentNode,
   end: EndNode,
+  router: RouterNode,
+  supervisor: SupervisorNode,
+  merge: MergeNode,
+  loop: LoopNode,
+  tool: ToolNode,
+  approval: ApprovalNode,
 };
 
 const edgeTypes: EdgeTypes = {
@@ -37,6 +53,62 @@ export function AgentCanvas() {
   const onConnect = useCanvasStore((s) => s.onConnect);
   const selectNode = useCanvasStore((s) => s.selectNode);
 
+  const isValidConnection = useCallback<IsValidConnection<FlowEdge>>(
+    (edgeOrConnection) => {
+      const conn = edgeOrConnection as Connection;
+      if (!conn.source || !conn.target) return false;
+      if (conn.source === conn.target) return false;
+
+      const sourceNode = nodes.find((n) => n.id === conn.source);
+      const targetNode = nodes.find((n) => n.id === conn.target);
+      if (!sourceNode || !targetNode) return false;
+
+      if (sourceNode.type === "end" || targetNode.type === "start") {
+        return false;
+      }
+
+      if (sourceNode.type === "supervisor") {
+        if (conn.sourceHandle === "worker" && targetNode.type !== "agent") {
+          return false;
+        }
+        if (conn.sourceHandle === "done" && targetNode.type === "agent") {
+          const alreadyWorker = edges.some(
+            (e) =>
+              e.source === sourceNode.id &&
+              e.sourceHandle === "worker" &&
+              e.target === targetNode.id
+          );
+          if (alreadyWorker) return false;
+        }
+      }
+
+      // Single-target branching handles (each router branch, loop body/done, approval branches, supervisor done)
+      const isSingleTargetBranchHandle =
+        sourceNode.type === "router" ||
+        sourceNode.type === "loop" ||
+        sourceNode.type === "approval" ||
+        (sourceNode.type === "supervisor" && conn.sourceHandle === "done");
+
+      if (isSingleTargetBranchHandle && conn.sourceHandle) {
+        const handleAlreadyUsed = edges.some(
+          (e) =>
+            e.source === conn.source && e.sourceHandle === conn.sourceHandle
+        );
+        if (handleAlreadyUsed) return false;
+      }
+
+      const duplicate = edges.some(
+        (e) =>
+          e.source === conn.source &&
+          (e.sourceHandle ?? null) === (conn.sourceHandle ?? null) &&
+          e.target === conn.target &&
+          (e.targetHandle ?? null) === (conn.targetHandle ?? null)
+      );
+      return !duplicate;
+    },
+    [nodes, edges]
+  );
+
   return (
     <div className="dot-grid-bg h-full w-full">
       <ReactFlow
@@ -45,16 +117,13 @@ export function AgentCanvas() {
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         defaultEdgeOptions={{ type: "songi" }}
+        isValidConnection={isValidConnection}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onNodeClick={(_, node) => selectNode(node.id)}
         onPaneClick={() => selectNode(null)}
-        forceColorMode={
-          resolvedTheme === "light"
-            ? "light"
-            : "dark"
-        }
+        forceColorMode={resolvedTheme === "light" ? "light" : "dark"}
         fitView
         deleteKeyCode={["Backspace", "Delete"]}
       >
@@ -69,8 +138,15 @@ export function AgentCanvas() {
           zoomable
           pannable
           nodeColor={(node) => {
-            if (node.type === "start") return "var(--lemon)";
-            if (node.type === "end") return "var(--mint)";
+            if (node.type === "start" || node.type === "supervisor") {
+              return "var(--lemon)";
+            }
+            if (node.type === "end" || node.type === "merge") {
+              return "var(--mint)";
+            }
+            if (node.type === "approval") {
+              return "var(--cream)";
+            }
             return "var(--tangerine)";
           }}
           maskColor="color-mix(in srgb, var(--background) 75%, transparent)"
