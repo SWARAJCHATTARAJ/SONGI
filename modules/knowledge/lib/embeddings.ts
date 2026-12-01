@@ -1,3 +1,5 @@
+import "server-only";
+
 import { getEnv } from "@/lib/env";
 
 export const KNOWLEDGE_COLUMN_DIMENSIONS = 1024;

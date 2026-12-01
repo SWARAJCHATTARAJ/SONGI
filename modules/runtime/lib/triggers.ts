@@ -1,3 +1,5 @@
+import "server-only";
+
 import crypto from "node:crypto";
 import { prisma } from "@/lib/db";
 import {
@@ -24,6 +26,26 @@ export function verifyWebhookSecret(
   const computed = hashWebhookSecret(providedSecret);
   const a = Buffer.from(computed, "hex");
   const b = Buffer.from(storedHash, "hex");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function verifyCronSecret(
+  request: Request,
+  expectedSecret: string | undefined
+): boolean {
+  if (!expectedSecret) return false;
+
+  const authHeader = request.headers.get("authorization") ?? "";
+  const bearer = authHeader.startsWith("Bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
+  const customHeader = request.headers.get("x-cron-secret")?.trim() ?? "";
+  const provided = bearer || customHeader;
+  if (!provided) return false;
+
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expectedSecret, "utf8");
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }

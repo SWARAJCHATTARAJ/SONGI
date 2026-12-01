@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -7,38 +6,22 @@ import { runAgentWorkflow } from "@/modules/runtime/lib/run-agent";
 import {
   claimDueSchedules,
   releaseAndAdvanceSchedule,
+  verifyCronSecret,
 } from "@/modules/runtime/lib/triggers";
 import { validateCanvasGraph } from "@/modules/runtime/lib/validate-graph";
 
 export const maxDuration = 60;
 
-function verifyCronSecret(request: Request): boolean {
-  const expected = getEnv().CRON_SECRET;
-  if (!expected) return false;
-
-  const authHeader = request.headers.get("authorization") ?? "";
-  const bearer = authHeader.startsWith("Bearer ")
-    ? authHeader.slice(7).trim()
-    : "";
-  const customHeader = request.headers.get("x-cron-secret")?.trim() ?? "";
-  const provided = bearer || customHeader;
-  if (!provided) return false;
-
-  const a = Buffer.from(provided, "utf8");
-  const b = Buffer.from(expected, "utf8");
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
 async function handleCronTick(request: Request) {
-  if (!getEnv().CRON_SECRET) {
+  const expectedSecret = getEnv().CRON_SECRET;
+  if (!expectedSecret) {
     return NextResponse.json(
       { error: "CRON_SECRET is not configured" },
       { status: 503 }
     );
   }
 
-  if (!verifyCronSecret(request)) {
+  if (!verifyCronSecret(request, expectedSecret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

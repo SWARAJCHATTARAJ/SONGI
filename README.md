@@ -17,11 +17,11 @@ Songi (সঙ্গী) means "friend" in Bengali. Wire up multi-agent workflows
 
 ## Screenshots
 
-> Add your screenshots under `docs/screenshots/` after running locally:
+> Add real screenshots captured from your running app under `docs/screenshots/`:
 >
-> - `docs/screenshots/agents.png` — Colored agent block cards with friend faces
-> - `docs/screenshots/builder.png` — Multi-agent canvas with live edge dots & chat panel
-> - `docs/screenshots/approval.png` — Human approval pause/resume in chat
+> - `docs/screenshots/agents.png` — Colored agent block cards with friend faces (`/agents`)
+> - `docs/screenshots/builder.png` — Multi-agent canvas, model settings & streaming chat (`/agents/[id]/builder`)
+> - `docs/screenshots/knowledge.png` — Knowledge bases and NVIDIA NIM pgvector upload (`/knowledge`)
 
 ## What it does
 
@@ -31,12 +31,13 @@ Songi is a visual multi-agent workflow builder. Every agent has an expressive fa
 
 - **Multi-agent workflows.** Wire **Start**, **Trigger** (Webhook & Cron schedule), **Agent**, **Router** (rule or LLM structured output), **Supervisor** (with worker agents & max steps), **Parallel + Merge** (concat or LLM summarize), **Bounded Loop**, **For Each** (list iteration up to 50 items), **Standalone Tool**, **Knowledge (RAG)**, **App Nodes** (Slack, Email SMTP with allowlist, Google Sheets, HTTP Request), **Human Approval** (LangGraph `interrupt` + Postgres checkpointer), and **End** nodes.
 - **Automation, runs & credentials.** Per-agent webhooks (`/api/hooks/[agentId]/[secret]`), timezone-aware cron triggers (`/api/cron/tick`), persistent per-node Run History (`/agents/[id]/runs`), retries/backoff/error branches, safe `{{ ... }}` expressions, and an AES-256-GCM encrypted `/credentials` vault.
-- **Knowledge, memory & publishing.** Neon `pgvector` semantic RAG (`/knowledge`, `.txt`/`.md`/`.pdf` uploads, `search_knowledge` tool), selectable agent memory (`none` / `last_n` / `summary` + Clear memory), Draft vs Published workflow versions with restore, and secret-stripped JSON export/import/duplicate.
-- **Starter templates.** Includes single-agent templates plus **Research and write** (Researcher -> Writer -> Reviewer) and **Support triage** (Router -> specialist agents).
-- **Per-node model selection.** Mix Groq, NVIDIA NIM, and OpenAI models per node, with UI warnings when a model lacks tool-calling support.
-- **Streaming playground.** Tokens and tool events stream tagged with node ID and name, lighting up active nodes and animating edges on the canvas, with inline **Approve / Reject** buttons for approval checkpoints.
-- **Built-in tools.** Web search (Tavily), weather (Open-Meteo), webpage reader, calculator, read-only GitHub tools, and custom HTTP tools.
-- **Hardened runtime.** Postgres-backed per-user rate limits (429), per-run caps (max node executions, max tokens, max wall time, `maxDuration = 60`), DNS + redirect-checked SSRF protection, trimmed tool outputs, and strict security headers (`CSP`, `X-Frame-Options`, `Referrer-Policy`).
+- **Knowledge, memory & publishing.** Neon `pgvector` semantic RAG (`/knowledge`, `.txt`/`.md`/`.pdf` uploads with NVIDIA NIM embeddings, `search_knowledge` tool), selectable agent memory (`none` / `last_n` / `summary` + Clear memory), Draft vs Published workflow versions with restore, and secret-stripped JSON export/import/duplicate.
+- **Starter templates.** Includes single-agent templates (Weather, Web Research, Travel, Writing, Coding, PR Review, **Research assistant (ARIA)**, **Code explainer (Prosno)**) plus multi-agent templates (**Research and write** and **Support triage**) that assign smaller models to light agents when available.
+- **Dynamic Groq & NVIDIA NIM model setup.** Fetches live chat models from Groq and NVIDIA NIM (with 10-minute cache and static fallback when offline), supports custom model IDs, and includes **Test model** and **Test tool calling** buttons per node with warning chips for unverified or unavailable models.
+- **Free-tier resilience & friendly errors.** Per-provider concurrency cap (default `2`), automatic 429 backoff retry, NVIDIA reasoning-field isolation (only final answers appear in chat/history), and friendly 401/404/429/5xx chat messages with one-click Retry.
+- **Streaming playground.** Tokens and tool events stream tagged with node ID and name, lighting up active nodes and animating edges on the canvas, auto-titling conversations from the first message, with inline **Approve / Reject** buttons for approval checkpoints.
+- **Built-in & optional tools.** Web search (Tavily), weather (Open-Meteo), webpage reader, calculator, read-only GitHub tools, custom HTTP tools, plus optional **ARIA Research** (`aria_research`) and **Prosno Code Search** (`prosno_code_search`).
+- **Hardened runtime.** Postgres-backed per-user rate limits (429), per-run caps (max node executions, max tokens, max wall time, `maxDuration = 60`), DNS + redirect-checked SSRF protection, trimmed tool outputs, timing-safe secret checks, `server-only` secret isolation, and strict security headers (`CSP`, `X-Frame-Options`, `Referrer-Policy`).
 - **Private by default.** GitHub OAuth (`read:user`, `user:email`), protected routes, and per-user ownership checks on every action and API route.
 
 ## Tech stack
@@ -47,13 +48,21 @@ Songi is a visual multi-agent workflow builder. Every agent has an expressive fa
 | UI | Tailwind CSS v4, shadcn/ui, React Flow (xyflow), Hugeicons, Bricolage Grotesque & JetBrains Mono |
 | State and data | Zustand, TanStack Query, Zod |
 | Auth | Better Auth with GitHub OAuth |
-| Database | PostgreSQL (Neon), Prisma 7 |
-| AI | LangChain, LangGraph, Groq / NVIDIA NIM / OpenAI |
-| Tools & Testing | Tavily, Open-Meteo, GitHub REST API, Vitest |
+| Database | PostgreSQL (Neon + `pgvector`), Prisma 7 |
+| AI | LangChain, LangGraph, Groq & NVIDIA NIM (`ChatOpenAI`-compatible) |
+| Tools & Testing | Tavily, Open-Meteo, GitHub REST API, ARIA, Prosno, Vitest |
+
+## Model & embeddings setup
+
+Songi supports **Groq** and **NVIDIA NIM** only:
+
+1. **Chat models:** Set `GROQ_API_KEY` and/or `NVIDIA_API_KEY` in `.env` (or save per-user keys in `/credentials`). Model dropdowns fetch available chat models dynamically from each provider's `/models` endpoint (filtering out audio/TTS/embedding/guard/vision-only models). Optional `GROQ_DEFAULT_MODEL` and `NVIDIA_DEFAULT_MODEL` override the default `"default"` model resolution.
+2. **Knowledge embeddings:** Set `NVIDIA_API_KEY`, `EMBEDDINGS_MODEL`, and `EMBEDDINGS_DIMENSIONS=1024` (matching the `vector(1024)` column in Postgres). If `EMBEDDINGS_MODEL` is unset, Knowledge uploads stay disabled with a setup prompt rather than failing.
+3. **Optional ARIA & Prosno tools:** Set `ARIA_API_URL` + `ARIA_API_KEY` and/or `PROSNO_API_URL` + `PROSNO_API_KEY` to enable those tools in the builder picker.
 
 ## Getting started
 
-You need Node.js 20+, pnpm, a PostgreSQL database (Neon works well), and a GitHub OAuth app.
+You need Node.js 20+, pnpm, a PostgreSQL database with `pgvector` (Neon works well), and a GitHub OAuth app.
 
 ```bash
 git clone https://github.com/SWARAJCHATTARAJ/SONGI.git
@@ -65,9 +74,11 @@ cp .env.example .env
 Fill in `.env` (see `.env.example`), then apply migrations and start the dev server:
 
 ```bash
-pnpm prisma migrate dev --config prisma7.config.ts
+pnpm prisma migrate deploy --config prisma7.config.ts
 pnpm dev
 ```
+
+> **Database migration rule:** Prisma cannot describe the `pgvector` HNSW index (`knowledge_chunk_embedding_hnsw_idx`). Always create new migrations with `pnpm prisma migrate dev --create-only --config prisma7.config.ts`, remove any generated `DROP INDEX "knowledge_chunk_embedding_hnsw_idx"` line from the SQL, and apply with `pnpm prisma migrate deploy --config prisma7.config.ts`.
 
 Open [http://localhost:3000](http://localhost:3000).
 
@@ -79,7 +90,7 @@ http://localhost:3000/api/auth/callback/github
 
 ## Deployment
 
-See [DEPLOY.md](./DEPLOY.md) for Vercel deployment, Neon production migrations, production GitHub OAuth app setup, custom domain DNS configuration, and the pre-launch checklist.
+See [DEPLOY.md](./DEPLOY.md) for Vercel deployment, Neon production migrations, production GitHub OAuth app setup, Vercel Cron vs external pinger options, custom domain DNS configuration, and the pre-launch checklist.
 
 ## Project structure
 
@@ -93,23 +104,23 @@ components/          Shared UI (AgentFace, Logo, StatusScreen, shadcn/ui)
 lib/                 Env validation, lazy db client, Better Auth setup
 modules/
   agents/            Agent CRUD, templates, sharing, runs history, queries and hooks
-  builder/           Canvas, 16 node types, variable picker, publish dialog, settings
+  builder/           Canvas, 16 node types, variable picker, publish dialog, model selector
   credentials/       AES-256-GCM vault actions and encrypted resolution
-  knowledge/         Chunker, embeddings factory, pgvector search and upload UI
+  knowledge/         Chunker, NVIDIA NIM embeddings, pgvector search and upload UI
   playground/        Streaming chat panel, Clear memory, tool traces and approval controls
-  runtime/           LLM factory, graph validation, LangGraph compile, checkpointer, rate limiter
-  tools/             Search, knowledge, weather, GitHub, calculator, webpage, HTTP + SSRF guard
+  runtime/           LLM factory, model discovery, rate/concurrency limiter, LangGraph compiler
+  tools/             Search, knowledge, ARIA, Prosno, weather, GitHub, calculator, webpage, HTTP
   workflows/         Zod schemas, safe expressions, cron validator and v1 migration
-prisma/              Schema and migrations (including pgvector extension)
+prisma/              Schema and migrations (including pgvector extension & HNSW index)
 ```
 
 ## Scripts
 
 ```bash
-pnpm dev        # start the dev server
-pnpm build      # production build
-pnpm lint       # run ESLint
-pnpm test       # run Vitest unit and graph tests
+pnpm dev           # start the dev server
+pnpm build         # production build
+pnpm lint          # run ESLint
+pnpm test          # run Vitest unit and graph tests
 pnpm tsc --noEmit  # typecheck
 ```
 

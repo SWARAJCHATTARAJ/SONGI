@@ -1,3 +1,5 @@
+import "server-only";
+
 import { prisma } from "@/lib/db";
 import { decryptCredentialPayload } from "./crypto";
 import type { CredentialPayload } from "./types";
