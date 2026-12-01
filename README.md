@@ -2,9 +2,9 @@
 
 # songi.
 
-**Build AI agents on a canvas. Chat with them in seconds.**
+**Build agents that feel like friends.**
 
-Songi (সঙ্গী) means "friend" in Bengali. Drag nodes, wire up tools, and get an agent that actually does things.
+Songi (সঙ্গী) means "friend" in Bengali. Wire up multi-agent workflows on a bold visual canvas, attach tools, and test them live.
 
 ![Next.js](https://img.shields.io/badge/Next.js_16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
@@ -15,92 +15,84 @@ Songi (সঙ্গী) means "friend" in Bengali. Drag nodes, wire up tools, an
 
 </div>
 
-<!-- Add a screenshot or GIF of the canvas here:
-<p align="center"><img src="./docs/demo.gif" width="800" alt="Songi canvas demo" /></p>
--->
+## Screenshots
+
+> Add your screenshots under `docs/screenshots/` after running locally:
+>
+> - `docs/screenshots/agents.png` — Colored agent block cards with friend faces
+> - `docs/screenshots/builder.png` — Multi-agent canvas with live edge dots & chat panel
+> - `docs/screenshots/approval.png` — Human approval pause/resume in chat
 
 ## What it does
 
-Songi is a visual agent builder. You lay out a workflow on a canvas, pick the tools your agent can use, and test it in a streaming chat panel. Behind the canvas, your graph is compiled into a LangGraph workflow and run on the model you choose.
+Songi is a visual multi-agent workflow builder. Every agent has an expressive face (`idle`, `thinking`, `done`, `error`, `sleepy`) and lives on a dark-first, cream-outlined canvas. Behind the scenes, your graph is validated and compiled into a stateful LangGraph workflow.
 
 ## Features
 
-- **Visual builder.** Start, Agent and End nodes on a React Flow canvas. Connect them, save, reload, and the layout comes back exactly as you left it.
-- **Streaming playground.** Tokens stream in as they are generated, and every tool call shows up in the chat so you can see what the agent did.
-- **Built-in tools.** Web search (Tavily), weather (Open-Meteo), GitHub file reading, a calculator, a webpage reader, and custom HTTP tools you define yourself.
-- **Pick your model.** Groq by default. OpenAI and NVIDIA NIM work through the same factory, switched with one env variable.
-- **Graph validation.** Orphan nodes, missing entry points and unwanted cycles are caught before an agent runs.
-- **Private by default.** GitHub sign in, protected routes, and every agent and conversation is scoped to its owner.
-- **Safe tools.** Typed inputs, request timeouts, trimmed outputs, and SSRF protection on the webpage reader.
+- **Multi-agent workflows.** Wire **Start**, **Agent**, **Router** (rule or LLM structured output), **Supervisor** (with worker agents & max steps), **Parallel + Merge** (concat or LLM summarize), **Bounded Loop** (max iterations 1–10 with matching recursion limit), **Standalone Tool**, **Human Approval** (LangGraph `interrupt` + Postgres checkpointer), and **End** nodes.
+- **Starter templates.** Includes single-agent templates plus **Research and write** (Researcher -> Writer -> Reviewer) and **Support triage** (Router -> specialist agents).
+- **Per-node model selection.** Mix Groq, NVIDIA NIM, and OpenAI models per node, with UI warnings when a model lacks tool-calling support.
+- **Streaming playground.** Tokens and tool events stream tagged with node ID and name, lighting up active nodes and animating edges on the canvas, with inline **Approve / Reject** buttons for approval checkpoints.
+- **Built-in tools.** Web search (Tavily), weather (Open-Meteo), webpage reader, calculator, read-only GitHub tools, and custom HTTP tools.
+- **Hardened runtime.** Postgres-backed per-user rate limits (429), per-run caps (max node executions, max tokens, max wall time, `maxDuration = 60`), DNS + redirect-checked SSRF protection, trimmed tool outputs, and strict security headers (`CSP`, `X-Frame-Options`, `Referrer-Policy`).
+- **Private by default.** GitHub OAuth (`read:user`, `user:email`), protected routes, and per-user ownership checks on every action and API route.
 
 ## Tech stack
 
 | Layer | Tools |
 | --- | --- |
 | Framework | Next.js 16, React 19, TypeScript |
-| UI | Tailwind CSS v4, shadcn/ui, React Flow (xyflow), Hugeicons |
+| UI | Tailwind CSS v4, shadcn/ui, React Flow (xyflow), Hugeicons, Bricolage Grotesque & JetBrains Mono |
 | State and data | Zustand, TanStack Query, Zod |
 | Auth | Better Auth with GitHub OAuth |
 | Database | PostgreSQL (Neon), Prisma 7 |
-| AI | LangChain, LangGraph, Groq / OpenAI / NVIDIA NIM |
-| Tools | Tavily, Open-Meteo, GitHub REST API |
+| AI | LangChain, LangGraph, Groq / NVIDIA NIM / OpenAI |
+| Tools & Testing | Tavily, Open-Meteo, GitHub REST API, Vitest |
 
 ## Getting started
 
-You need Node.js 20+, pnpm, a PostgreSQL database (Neon works well) and a GitHub OAuth app.
+You need Node.js 20+, pnpm, a PostgreSQL database (Neon works well), and a GitHub OAuth app.
 
 ```bash
-git clone https://github.com/SWARAJCHATTARAJ/songi.git
-cd songi
+git clone https://github.com/SWARAJCHATTARAJ/SONGI.git
+cd SONGI
 pnpm install
 cp .env.example .env
 ```
 
-Fill in `.env` (see below), then set up the database and start the app:
+Fill in `.env` (see `.env.example`), then apply migrations and start the dev server:
 
 ```bash
-pnpm prisma generate
-pnpm prisma migrate dev
+pnpm prisma migrate dev --config prisma7.config.ts
 pnpm dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
 
-## Environment variables
-
-| Variable | Required | Notes |
-| --- | --- | --- |
-| `DATABASE_URL` | Yes | PostgreSQL connection string |
-| `BETTER_AUTH_SECRET` | Yes | Long random string |
-| `BETTER_AUTH_URL` | Yes | `http://localhost:3000` in development |
-| `GITHUB_CLIENT_ID` | Yes | From your GitHub OAuth app |
-| `GITHUB_CLIENT_SECRET` | Yes | From your GitHub OAuth app |
-| `LLM_PROVIDER` | Yes | `groq`, `openai` or `nvidia` |
-| `GROQ_API_KEY` | If using Groq | Default provider |
-| `OPENAI_API_KEY` | If using OpenAI | |
-| `NVIDIA_API_KEY` | If using NVIDIA NIM | Uses the OpenAI-compatible endpoint |
-| `TAVILY_API_KEY` | For web search | Free tier at tavily.com |
-
-For GitHub OAuth, set the callback URL to:
+For GitHub OAuth in development, set the callback URL to:
 
 ```
 http://localhost:3000/api/auth/callback/github
 ```
 
+## Deployment
+
+See [DEPLOY.md](./DEPLOY.md) for Vercel deployment, Neon production migrations, production GitHub OAuth app setup, custom domain DNS configuration, and the pre-launch checklist.
+
 ## Project structure
 
-```
-app/                 Routes, layouts and API handlers
-  api/agents/[agentid]/run/   Streaming run endpoint
-components/          Shared UI (shadcn/ui and app components)
-lib/                 Env validation, db client, auth setup
+```text
+app/                 Routes, layouts, error boundaries and API handlers
+  api/agents/[agentid]/run/   Rate-limited streaming & resume run endpoint
+components/          Shared UI (AgentFace, Logo, StatusScreen, shadcn/ui)
+lib/                 Env validation, lazy db client, Better Auth setup
 modules/
-  agents/            Agent CRUD, queries and hooks
-  builder/           Canvas, node components and Zustand store
-  playground/        Chat panel and stream client
-  runtime/           LLM factory, graph validation, LangGraph compile and run
-  tools/             Search, weather, GitHub, calculator, webpage, custom HTTP
-  workflows/         Zod schemas for definitions and canvas state
+  agents/            Agent CRUD, templates, queries and hooks
+  builder/           Canvas, 9 node types, settings forms and Zustand store
+  playground/        Streaming chat panel, tool traces and approval controls
+  runtime/           LLM factory, graph validation, LangGraph compile, checkpointer, rate limiter
+  tools/             Search, weather, GitHub, calculator, webpage, custom HTTP + SSRF guard
+  workflows/         Zod schemas and v1->v2 migration helpers
 prisma/              Schema and migrations
 ```
 
@@ -110,20 +102,9 @@ prisma/              Schema and migrations
 pnpm dev        # start the dev server
 pnpm build      # production build
 pnpm lint       # run ESLint
-pnpm prisma migrate dev   # apply migrations
+pnpm test       # run Vitest unit and graph tests
+pnpm tsc --noEmit  # typecheck
 ```
-
-## Roadmap
-
-- [ ] Rate limiting on the run endpoint
-- [ ] Agent templates
-- [ ] Share and publish agents
-- [ ] More built-in tools
-- [ ] Conversation history search
-
-## Contributing
-
-Issues and pull requests are welcome. Run `pnpm lint` and `pnpm build` before you open one.
 
 ## Author
 
