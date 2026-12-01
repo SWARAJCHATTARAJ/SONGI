@@ -16,7 +16,10 @@ import {
   type CredentialType,
   type MaskedCredentialDto,
 } from "@/modules/credentials/lib/types";
-import { safeFetchWithRedirects } from "@/modules/tools/lib/trim";
+import {
+  assertSafeExternalUrlWithDns,
+  safeFetchWithRedirects,
+} from "@/modules/tools/lib/trim";
 
 async function getSessionUserId(): Promise<string | null> {
   const session = await auth.api.getSession({
@@ -102,6 +105,28 @@ export async function createCredentialAction(
         error: parsed.error.issues[0]?.message ?? "Invalid credential input.",
         code: "VALIDATION",
       };
+    }
+
+    if (
+      parsed.data.payload.type === "slack" &&
+      parsed.data.payload.mode === "webhook"
+    ) {
+      const parsedUrl = await assertSafeExternalUrlWithDns(
+        parsed.data.payload.secret
+      );
+      if (parsedUrl.protocol !== "https:") {
+        return {
+          ok: false,
+          error: "Slack webhook URL must use HTTPS.",
+          code: "VALIDATION",
+        };
+      }
+    }
+
+    if (parsed.data.payload.type === "smtp") {
+      await assertSafeExternalUrlWithDns(
+        `https://${parsed.data.payload.host}:${parsed.data.payload.port}`
+      );
     }
 
     const encrypted = encryptCredentialPayload(parsed.data.payload);

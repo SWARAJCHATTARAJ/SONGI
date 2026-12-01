@@ -1,3 +1,4 @@
+import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -59,6 +60,20 @@ export async function POST(
       );
     }
 
+    const maxBytes = getEnv().UPLOAD_MAX_BYTES;
+    const rawContentLen = req.headers.get("content-length");
+    if (rawContentLen) {
+      const contentLen = Number(rawContentLen);
+      if (Number.isFinite(contentLen) && contentLen > maxBytes + 131_072) {
+        return Response.json(
+          {
+            error: `Upload exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit.`,
+          },
+          { status: 413, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+    }
+
     const formData = await req.formData().catch(() => null);
     const fileEntry = formData?.get("file");
     if (!fileEntry || !(fileEntry instanceof File)) {
@@ -68,17 +83,18 @@ export async function POST(
       );
     }
 
-    const maxBytes = getEnv().UPLOAD_MAX_BYTES;
     if (fileEntry.size <= 0 || fileEntry.size > maxBytes) {
       return Response.json(
         {
           error: `File must be between 1 byte and ${Math.round(maxBytes / (1024 * 1024))} MB.`,
         },
-        { status: 413 }
+        { status: 413, headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    const filename = fileEntry.name || "document.txt";
+    const filename = path
+      .basename(fileEntry.name || "document.txt")
+      .replace(/[\r\n\0\/\\]/g, "_");
     const ext = getAllowedFileExtension(filename);
     if (!ext) {
       return Response.json(

@@ -119,6 +119,7 @@ describe("App nodes, allowlists, SSRF, and ForEach", () => {
         scope: {},
         userId: "u1",
         deps: {
+          dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
           resolveCredential: async () => ({
             type: "smtp",
             host: "smtp.example.com",
@@ -144,6 +145,7 @@ describe("App nodes, allowlists, SSRF, and ForEach", () => {
       scope: {},
       userId: "u1",
       deps: {
+        dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
         resolveCredential: async () => ({
           type: "smtp",
           host: "smtp.example.com",

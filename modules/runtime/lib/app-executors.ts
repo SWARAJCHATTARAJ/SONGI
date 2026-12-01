@@ -1,7 +1,12 @@
 import nodemailer from "nodemailer";
 import { resolveOwnedCredential } from "@/modules/credentials/lib/resolve";
 import type { CredentialPayload } from "@/modules/credentials/lib/types";
-import { safeFetchWithRedirects, trimToolOutput } from "@/modules/tools/lib/trim";
+import {
+  assertSafeExternalUrlWithDns,
+  safeFetchWithRedirects,
+  trimToolOutput,
+  type DnsLookupFn,
+} from "@/modules/tools/lib/trim";
 import {
   evaluateTemplate,
   evaluateTemplateValue,
@@ -20,6 +25,7 @@ export type AppExecutorDeps = {
     userId: string;
   }) => Promise<CredentialPayload>;
   safeFetch?: typeof safeFetchWithRedirects;
+  dnsLookup?: DnsLookupFn;
   sendMail?: (params: {
     host: string;
     port: number;
@@ -141,6 +147,12 @@ export async function executeEmailNode(params: {
   if (cred.type !== "smtp") {
     throw new Error("Selected credential is not an SMTP credential.");
   }
+
+  // SSRF guard: ensure SMTP host is public and not loopback/private/metadata
+  await assertSafeExternalUrlWithDns(
+    `https://${cred.host}:${cred.port}`,
+    deps?.dnsLookup
+  );
 
   const subject = evaluateTemplate(data.subjectTemplate, scope).trim() || "Songi notification";
   const text = evaluateTemplate(data.bodyTemplate, scope);
