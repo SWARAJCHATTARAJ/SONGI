@@ -1,0 +1,76 @@
+import type { ToolEvent } from "@/modules/workflows/lib/schema";
+
+export type AgentStreamEvent =
+  | { type: "meta"; conversationId: string }
+  | { type: "node_start"; nodeId: string; label: string }
+  | { type: "token"; delta: string }
+  | { type: "tool_start"; event: ToolEvent }
+  | { type: "tool_end"; event: ToolEvent }
+  | {
+      type: "done";
+      conversationId: string;
+      messageId: string;
+      content: string;
+      toolEvents: ToolEvent[];
+    }
+  | { type: "error"; error: string };
+
+export async function streamAgentRun(params: {
+  agentId: string;
+  message: string;
+  conversationId?: string;
+  signal?: AbortSignal;
+  onEvent: (event: AgentStreamEvent) => void;
+}): Promise<void> {
+  const response = await fetch(`/api/agents/${params.agentId}/run`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: params.message,
+      conversationId: params.conversationId,
+    }),
+    signal: params.signal,
+  });
+
+  if (!response.ok) {
+    let errorMessage = `Request failed (${response.status})`;
+    try {
+      const json = (await response.json()) as { error?: string };
+      if (json.error) errorMessage = json.error;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(errorMessage);
+  }
+
+  if (!response.body) {
+    throw new Error("Response stream is empty.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() ?? "";
+
+    for (const frame of frames) {
+      for (const line of frame.split("\n")) {
+        if (!line.startsWith("data: ")) continue;
+        const jsonText = line.slice(6).trim();
+        if (!jsonText) continue;
+        try {
+          const event = JSON.parse(jsonText) as AgentStreamEvent;
+          params.onEvent(event);
+        } catch {
+          // ignore malformed SSE chunk
+        }
+      }
+    }
+  }
+}

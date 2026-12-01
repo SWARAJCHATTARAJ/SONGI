@@ -1,0 +1,206 @@
+import {
+  AIMessage,
+  AIMessageChunk,
+  SystemMessage,
+  ToolMessage,
+  type BaseMessage,
+} from "@langchain/core/messages";
+import type { StructuredToolInterface } from "@langchain/core/tools";
+import { buildToolsForAgent } from "@/modules/tools/lib/registry";
+import type { AgentNodeData, ToolEvent } from "@/modules/workflows/lib/schema";
+import { createChatModel } from "./llm-factory";
+
+export type StreamEmitter = (
+  event:
+    | { type: "node_start"; nodeId: string; label: string }
+    | { type: "token"; delta: string }
+    | { type: "tool_start"; event: ToolEvent }
+    | { type: "tool_end"; event: ToolEvent }
+) => void;
+
+function extractTextContent(content: unknown): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (
+          part &&
+          typeof part === "object" &&
+          "type" in part &&
+          part.type === "text" &&
+          "text" in part &&
+          typeof part.text === "string"
+        ) {
+          return part.text;
+        }
+        return "";
+      })
+      .join("");
+  }
+  return "";
+}
+
+function formatToolResult(raw: unknown): string {
+  if (typeof raw === "string") return raw;
+  try {
+    return JSON.stringify(raw);
+  } catch {
+    return String(raw);
+  }
+}
+
+export async function runAgentNode(params: {
+  nodeId: string;
+  data: AgentNodeData;
+  messages: BaseMessage[];
+  userId: string;
+  signal?: AbortSignal;
+  emit?: StreamEmitter;
+  collectedToolEvents: ToolEvent[];
+}): Promise<{ aiMessage: AIMessage; text: string }> {
+  const { nodeId, data, messages, userId, signal, emit, collectedToolEvents } =
+    params;
+
+  emit?.({ type: "node_start", nodeId, label: data.label });
+
+  const chatModel = createChatModel({
+    provider: data.provider,
+    modelId: data.modelId,
+  });
+
+  const tools: StructuredToolInterface[] = buildToolsForAgent(data.tools, {
+    userId,
+    githubConfig: data.github,
+  });
+  const toolMap = new Map(tools.map((t) => [t.name, t]));
+  const runnable =
+    tools.length > 0 && chatModel.bindTools
+      ? chatModel.bindTools(tools)
+      : chatModel;
+
+  const workingMessages: BaseMessage[] = [
+    new SystemMessage(data.instructions || "You are a helpful assistant."),
+    ...messages,
+  ];
+
+  let toolCallsExecuted = 0;
+  let finalText = "";
+
+  for (let iteration = 0; iteration <= data.maxToolCalls; iteration++) {
+    if (signal?.aborted) {
+      throw new Error("Agent execution timed out.");
+    }
+
+    const stream = await runnable.stream(workingMessages, { signal });
+    let assembled: AIMessageChunk | null = null;
+    let turnText = "";
+
+    for await (const chunk of stream) {
+      if (signal?.aborted) {
+        throw new Error("Agent execution timed out.");
+      }
+
+      assembled = assembled ? assembled.concat(chunk) : chunk;
+      const delta = extractTextContent(chunk.content);
+      if (delta) {
+        turnText += delta;
+        emit?.({ type: "token", delta });
+      }
+    }
+
+    const toolCalls = assembled?.tool_calls ?? [];
+    const aiMsg = new AIMessage({
+      content: assembled?.content ?? turnText,
+      tool_calls: toolCalls,
+    });
+    workingMessages.push(aiMsg);
+
+    if (toolCalls.length === 0) {
+      finalText = turnText || extractTextContent(aiMsg.content);
+      return { aiMessage: aiMsg, text: finalText };
+    }
+
+    if (toolCallsExecuted >= data.maxToolCalls) {
+      finalText =
+        turnText ||
+        "Reached the configured maximum number of tool calls before completing.";
+      return {
+        aiMessage: new AIMessage(finalText),
+        text: finalText,
+      };
+    }
+
+    for (const call of toolCalls) {
+      if (toolCallsExecuted >= data.maxToolCalls) {
+        break;
+      }
+      toolCallsExecuted++;
+
+      const callId =
+        call.id ?? `${nodeId}-${call.name}-${toolCallsExecuted}`;
+      const startedAt = new Date();
+      const runningEvent: ToolEvent = {
+        id: callId,
+        nodeId,
+        toolName: call.name,
+        status: "running",
+        input: call.args,
+        startedAt: startedAt.toISOString(),
+      };
+      emit?.({ type: "tool_start", event: runningEvent });
+
+      const matchedTool = toolMap.get(call.name);
+      let outputStr = "";
+      let status: "completed" | "error" = "completed";
+      let errorMsg: string | undefined;
+
+      if (!matchedTool) {
+        status = "error";
+        errorMsg = `Tool "${call.name}" is not enabled on this agent.`;
+        outputStr = errorMsg;
+      } else {
+        try {
+          const result = await matchedTool.invoke(call.args, { signal });
+          outputStr = formatToolResult(result);
+          if (/error:/i.test(outputStr.slice(0, 60))) {
+            status = "error";
+            errorMsg = outputStr;
+          }
+        } catch (error) {
+          status = "error";
+          errorMsg =
+            error instanceof Error ? error.message : "Tool execution failed.";
+          outputStr = `Tool error: ${errorMsg}`;
+        }
+      }
+
+      const finishedAt = new Date();
+      const completedEvent: ToolEvent = {
+        ...runningEvent,
+        status,
+        output: outputStr,
+        error: errorMsg,
+        finishedAt: finishedAt.toISOString(),
+        durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
+      };
+      collectedToolEvents.push(completedEvent);
+      emit?.({ type: "tool_end", event: completedEvent });
+
+      workingMessages.push(
+        new ToolMessage({
+          tool_call_id: callId,
+          name: call.name,
+          content: outputStr,
+        })
+      );
+    }
+  }
+
+  return {
+    aiMessage: new AIMessage(finalText),
+    text: finalText,
+  };
+}

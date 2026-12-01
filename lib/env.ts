@@ -1,0 +1,62 @@
+import { z } from "zod";
+
+const emptyToUndefined = (value: unknown): unknown => {
+  if (typeof value === "string" && value.trim() === "") {
+    return undefined;
+  }
+  return value;
+};
+
+const optionalNonEmpty = () =>
+  z.preprocess(emptyToUndefined, z.string().trim().min(1).optional());
+
+const defaultNonEmpty = (fallback: string) =>
+  z.preprocess(emptyToUndefined, z.string().trim().min(1).default(fallback));
+
+const defaultUrl = (fallback: string) =>
+  z.preprocess(emptyToUndefined, z.string().trim().url().default(fallback));
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  DATABASE_URL: z.string().trim().min(1, "DATABASE_URL is required"),
+  BETTER_AUTH_SECRET: z.string().trim().min(1, "BETTER_AUTH_SECRET is required"),
+  BETTER_AUTH_URL: defaultUrl("http://localhost:3000"),
+  GITHUB_CLIENT_ID: z.string().trim().min(1, "GITHUB_CLIENT_ID is required"),
+  GITHUB_CLIENT_SECRET: z.string().trim().min(1, "GITHUB_CLIENT_SECRET is required"),
+  TAVILY_API_KEY: optionalNonEmpty(),
+  LLM_PROVIDER: z.preprocess(
+    emptyToUndefined,
+    z.enum(["groq", "openai", "nvidia"]).default("groq")
+  ),
+  GROQ_API_KEY: optionalNonEmpty(),
+  GROQ_MODEL: defaultNonEmpty("llama-3.3-70b-versatile"),
+  OPENAI_API_KEY: optionalNonEmpty(),
+  OPENAI_MODEL: defaultNonEmpty("gpt-4o-mini"),
+  NVIDIA_API_KEY: optionalNonEmpty(),
+  NVIDIA_BASE_URL: defaultUrl("https://integrate.api.nvidia.com/v1"),
+  NVIDIA_MODEL: defaultNonEmpty("meta/llama-3.3-70b-instruct"),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+let cachedEnv: Env | null = null;
+
+export function getEnv(): Env {
+  if (typeof window !== "undefined") {
+    throw new Error("getEnv() must only be called on the server");
+  }
+  if (cachedEnv) {
+    return cachedEnv;
+  }
+
+  const parsed = envSchema.safeParse(process.env);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "env"}: ${issue.message}`)
+      .join("; ");
+    throw new Error(`Invalid environment variables: ${details}`);
+  }
+
+  cachedEnv = parsed.data;
+  return cachedEnv;
+}
