@@ -7,6 +7,7 @@ import {
   type NodeChangeset,
 } from "@xyflow/react";
 import { create } from "zustand";
+import type { AgentFaceState } from "@/components/agent-face";
 import {
   canvasStateToFlow,
   type FlowEdge,
@@ -24,6 +25,9 @@ type CanvasStoreState = {
   edges: FlowEdge[];
   selectedNodeId: string | null;
   isDirty: boolean;
+  isRunActive: boolean;
+  activeNodeId: string | null;
+  runFaceState: AgentFaceState;
   initFromCanvas: (agentId: string, canvas: CanvasState) => void;
   onNodesChange: (changes: NodeChangeset<FlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
@@ -36,6 +40,11 @@ type CanvasStoreState = {
     patch: Partial<AgentNodeData> | { label: string }
   ) => void;
   markSaved: () => void;
+  setRunVisualState: (patch: {
+    isRunActive?: boolean;
+    activeNodeId?: string | null;
+    runFaceState?: AgentFaceState;
+  }) => void;
 };
 
 function createNodeId(type: string): string {
@@ -50,6 +59,9 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   edges: [],
   selectedNodeId: null,
   isDirty: false,
+  isRunActive: false,
+  activeNodeId: null,
+  runFaceState: "idle",
 
   initFromCanvas: (agentId, canvas) => {
     const flow = canvasStateToFlow(canvas);
@@ -62,6 +74,9 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
       edges: flow.edges,
       selectedNodeId: defaultSelected,
       isDirty: false,
+      isRunActive: false,
+      activeNodeId: null,
+      runFaceState: "idle",
     });
   },
 
@@ -90,6 +105,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
       edges: addEdge(
         {
           ...connection,
+          type: "songi",
           id: `edge-${connection.source}-${connection.target}-${Date.now().toString(36)}`,
         },
         state.edges
@@ -155,5 +171,16 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
 
   markSaved: () => {
     set({ isDirty: false });
+  },
+
+  setRunVisualState: (patch) => {
+    set((state) => ({
+      isRunActive: patch.isRunActive ?? state.isRunActive,
+      activeNodeId:
+        patch.activeNodeId !== undefined
+          ? patch.activeNodeId
+          : state.activeNodeId,
+      runFaceState: patch.runFaceState ?? state.runFaceState,
+    }));
   },
 }));

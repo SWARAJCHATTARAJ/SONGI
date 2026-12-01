@@ -94,33 +94,23 @@ function ModeToggle({
   const clipPathId = React.useId()
 
   return (
-    <div className={cn("flex items-center", className)}>
-      <div
-        aria-hidden="true"
-        className="h-3.5 w-px bg-foreground/15"
-      />
-      <button
-        type="button"
-        data-slot="mode-toggle"
-        disabled={!mounted}
-        aria-label="Toggle theme"
-        className={cn(
-          "flex size-7 items-center justify-center text-foreground/80 transition-colors",
-          "hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-          "disabled:pointer-events-none disabled:opacity-50"
-        )}
-        onClick={() =>
-          setTheme(resolvedTheme === "dark" ? "light" : "dark")
-        }
-        {...props}
-      >
-        <ModeToggleIcon clipPathId={clipPathId} />
-      </button>
-      <div
-        aria-hidden="true"
-        className="h-3.5 w-px bg-foreground/15"
-      />
-    </div>
+    <button
+      type="button"
+      data-slot="mode-toggle"
+      disabled={!mounted}
+      aria-label="Toggle theme"
+      title={resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+      className={cn(
+        "flex size-9 items-center justify-center rounded-control border-2 border-outline bg-card text-foreground shadow-hard-sm transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:pointer-events-none disabled:opacity-50",
+        className
+      )}
+      onClick={() =>
+        setTheme(resolvedTheme === "dark" ? "light" : "dark")
+      }
+      {...props}
+    >
+      <ModeToggleIcon clipPathId={clipPathId} />
+    </button>
   )
 }
 

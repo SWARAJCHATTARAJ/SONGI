@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Delete02Icon, Edit02Icon } from "@hugeicons/core-free-icons";
+import { AgentFace, getAgentTone } from "@/components/agent-face";
 import { AppIcon } from "@/components/app-icon";
 import {
   AlertDialog,
@@ -36,12 +37,19 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import {
   useDeleteAgent,
   useUpdateAgentMetadata,
 } from "@/modules/agents/hooks/use-agents";
 import type { AgentDto } from "@/modules/agents/lib/serializers";
 import { PROVIDER_LABELS } from "@/modules/builder/lib/models";
+
+const CARD_TONE_CLASS = {
+  lemon: "bg-lemon text-ink-dark",
+  tangerine: "bg-tangerine text-ink-dark",
+  mint: "bg-mint text-ink-dark",
+} as const;
 
 export function AgentCard({ agent }: { agent: AgentDto }) {
   const deleteAgent = useDeleteAgent();
@@ -52,6 +60,9 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
   const [name, setName] = useState(agent.name);
   const [description, setDescription] = useState(agent.description);
 
+  const tone = getAgentTone(agent.id);
+  const toolCount = agent.draftDefinition.tools.length;
+
   async function handleUpdate(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -60,7 +71,7 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
       toast.add({ title: "Agent updated", type: "success" });
     } catch (error) {
       toast.add({
-        title: "Update failed",
+        title: "Could not save changes",
         description:
           error instanceof Error ? error.message : "Could not update agent.",
         type: "error",
@@ -72,10 +83,10 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
     try {
       await deleteAgent.mutateAsync(agent.id);
       setDeleteOpen(false);
-      toast.add({ title: "Agent deleted", type: "success" });
+      toast.add({ title: "Agent removed", type: "success" });
     } catch (error) {
       toast.add({
-        title: "Delete failed",
+        title: "Could not remove agent",
         description:
           error instanceof Error ? error.message : "Could not delete agent.",
         type: "error",
@@ -85,74 +96,85 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
 
   return (
     <>
-      <Card className="flex flex-col justify-between transition-shadow hover:shadow-sm">
+      <Card
+        className={cn(
+          "flex flex-col justify-between border-[3px] border-outline shadow-hard transition-transform hover:-translate-x-[3px] hover:-translate-y-[3px]",
+          CARD_TONE_CLASS[tone]
+        )}
+      >
         <CardHeader>
           <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-xl">
-                {agent.icon}
-              </span>
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-full border-2 border-ink-dark bg-cream p-1">
+                <AgentFace tone={tone} size={36} />
+              </div>
               <div className="min-w-0">
-                <CardTitle className="truncate text-base">
+                <CardTitle className="truncate text-lg font-extrabold tracking-tight text-ink-dark">
                   {agent.name}
                 </CardTitle>
-                <CardDescription className="line-clamp-2 text-xs">
-                  {agent.description || "No description"}
+                <CardDescription className="line-clamp-2 text-xs font-medium text-ink-dark">
+                  {agent.description || "Ready to help out."}
                 </CardDescription>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
                 type="button"
-                variant="ghost"
-                size="icon-xs"
                 onClick={() => {
                   setName(agent.name);
                   setDescription(agent.description);
                   setEditOpen(true);
                 }}
                 aria-label="Edit agent"
+                className="flex size-8 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
                 <AppIcon icon={Edit02Icon} className="size-3.5" />
-              </Button>
-              <Button
+              </button>
+              <button
                 type="button"
-                variant="ghost"
-                size="icon-xs"
                 onClick={() => setDeleteOpen(true)}
                 aria-label="Delete agent"
+                className="flex size-8 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:bg-destructive focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
-                <AppIcon
-                  icon={Delete02Icon}
-                  className="size-3.5 text-muted-foreground hover:text-destructive"
-                />
-              </Button>
+                <AppIcon icon={Delete02Icon} className="size-3.5" />
+              </button>
             </div>
           </div>
         </CardHeader>
 
         <CardContent>
-          <div className="flex flex-wrap gap-1.5">
-            <Badge variant="outline" className="text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant="cream"
+              className="-rotate-2 border-ink-dark text-ink-dark"
+            >
               {PROVIDER_LABELS[agent.draftDefinition.model.provider]}
             </Badge>
-            <Badge variant="secondary" className="text-[11px]">
-              {agent.draftDefinition.tools.length} tool
-              {agent.draftDefinition.tools.length === 1 ? "" : "s"}
+            <Badge
+              variant="cream"
+              className="rotate-2 border-ink-dark text-ink-dark"
+            >
+              {agent.draftDefinition.model.modelId}
             </Badge>
-            <Badge variant="secondary" className="text-[11px]">
-              {agent.canvas.nodes.length} nodes
+            <Badge
+              variant="cream"
+              className="-rotate-1 border-ink-dark text-ink-dark"
+            >
+              {toolCount} {toolCount === 1 ? "tool" : "tools"}
             </Badge>
           </div>
         </CardContent>
 
-        <CardFooter className="justify-end">
+        <CardFooter className="justify-between border-t-2 border-ink-dark bg-cream/90">
+          <span className="font-mono text-xs font-medium text-ink-dark">
+            {agent.canvas.nodes.length} nodes
+          </span>
           <Link
             href={`/agents/${agent.id}/builder`}
-            className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
+            className="inline-flex h-8 items-center justify-center rounded-control border-2 border-ink-dark bg-panel px-3.5 text-xs font-extrabold text-foreground shadow-[3px_3px_0px_0px_var(--ink-dark)] transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
           >
-            Open Builder
+            Open builder
           </Link>
         </CardFooter>
       </Card>
@@ -160,13 +182,13 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit Agent</DialogTitle>
+            <DialogTitle>Edit agent</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => void handleUpdate(e)}
             className="flex flex-col gap-3"
           >
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor={`rename-${agent.id}`} className="text-xs">
                 Name
               </Label>
@@ -177,7 +199,7 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
                 required
               />
             </div>
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor={`desc-${agent.id}`} className="text-xs">
                 Description
               </Label>
@@ -210,15 +232,14 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete &ldquo;{agent.name}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes the agent, its canvas, and all saved
-              conversations.
+              This removes the agent, its workflow, and all saved chats.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              variant="destructive"
               onClick={() => void handleDelete()}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleteAgent.isPending ? <Spinner className="size-4" /> : null}
               Delete

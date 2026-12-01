@@ -43,7 +43,7 @@ export function NodeSettingsPanel() {
   if (!selectedNode) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-center text-xs text-muted-foreground">
-        Select a node on the canvas to inspect or configure it.
+        Select a node on the canvas to inspect or edit it.
       </div>
     );
   }
@@ -59,22 +59,22 @@ export function NodeSettingsPanel() {
     return (
       <div className="flex flex-col gap-4 p-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold capitalize">
-            {selectedNode.type} Node
+          <h3 className="text-sm font-extrabold capitalize">
+            {selectedNode.type} node
           </h3>
           <Button
             type="button"
-            variant="ghost"
+            variant="destructive"
             size="icon-sm"
             onClick={() => deleteNode(selectedNode.id)}
             aria-label="Delete node"
           >
-            <AppIcon icon={Delete02Icon} className="size-4 text-destructive" />
+            <AppIcon icon={Delete02Icon} className="size-4" />
           </Button>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="node-label" className="text-xs">
+          <Label htmlFor="node-label" className="text-xs font-extrabold">
             Label
           </Label>
           <Input
@@ -119,23 +119,25 @@ export function NodeSettingsPanel() {
       <div className="flex flex-col gap-4 p-4">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-semibold">Agent Node</h3>
-            <p className="text-[11px] text-muted-foreground">{selectedNode.id}</p>
+            <h3 className="text-sm font-extrabold">Agent node</h3>
+            <p className="font-mono text-[11px] text-muted-foreground">
+              {selectedNode.id}
+            </p>
           </div>
           <Button
             type="button"
-            variant="ghost"
+            variant="destructive"
             size="icon-sm"
             onClick={() => deleteNode(selectedNode.id)}
             aria-label="Delete agent node"
           >
-            <AppIcon icon={Delete02Icon} className="size-4 text-destructive" />
+            <AppIcon icon={Delete02Icon} className="size-4" />
           </Button>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="agent-node-label" className="text-xs">
-            Node Name
+          <Label htmlFor="agent-node-label" className="text-xs font-extrabold">
+            Node name
           </Label>
           <Input
             id="agent-node-label"
@@ -144,9 +146,9 @@ export function NodeSettingsPanel() {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2.5">
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs">Provider</Label>
+            <Label className="text-xs font-extrabold">Provider</Label>
             <Select
               value={data.provider}
               onValueChange={handleProviderChange}
@@ -165,14 +167,14 @@ export function NodeSettingsPanel() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs">Model</Label>
+            <Label className="text-xs font-extrabold">Model</Label>
             <Select
               value={data.modelId}
               onValueChange={(val) => {
                 if (val) update({ modelId: val });
               }}
             >
-              <SelectTrigger size="sm" className="w-full text-xs">
+              <SelectTrigger size="sm" className="w-full font-mono text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -187,24 +189,24 @@ export function NodeSettingsPanel() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="agent-instructions" className="text-xs">
-            System Instructions
+          <Label htmlFor="agent-instructions" className="text-xs font-extrabold">
+            System instructions
           </Label>
           <Textarea
             id="agent-instructions"
             rows={5}
             value={data.instructions}
             onChange={(e) => update({ instructions: e.target.value })}
-            placeholder="Describe how this agent should behave..."
+            placeholder="Describe how this friend should help..."
             className="text-xs"
           />
         </div>
 
-        <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+        <div className="flex items-center justify-between rounded-control border-2 border-outline bg-card px-3 py-2.5">
           <div>
-            <p className="text-xs font-medium">Conversation Memory</p>
+            <p className="text-xs font-extrabold">Conversation memory</p>
             <p className="text-[11px] text-muted-foreground">
-              Include prior messages when running
+              Include earlier messages when running
             </p>
           </div>
           <Switch
@@ -213,10 +215,10 @@ export function NodeSettingsPanel() {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2.5">
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="max-tool-calls" className="text-xs">
-              Max Tool Calls
+            <Label htmlFor="max-tool-calls" className="text-xs font-extrabold">
+              Max tool calls
             </Label>
             <Input
               id="max-tool-calls"
@@ -230,11 +232,11 @@ export function NodeSettingsPanel() {
                   update({ maxToolCalls: Math.min(20, Math.round(parsedNum)) });
                 }
               }}
-              className="h-8 text-xs"
+              className="h-8 font-mono text-xs"
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="timeout-ms" className="text-xs">
+            <Label htmlFor="timeout-ms" className="text-xs font-extrabold">
               Timeout (ms)
             </Label>
             <Input
@@ -252,7 +254,7 @@ export function NodeSettingsPanel() {
                   });
                 }
               }}
-              className="h-8 text-xs"
+              className="h-8 font-mono text-xs"
             />
           </div>
         </div>
@@ -260,7 +262,7 @@ export function NodeSettingsPanel() {
         <Separator />
 
         <div className="flex flex-col gap-2">
-          <Label className="text-xs">Tools</Label>
+          <Label className="text-xs font-extrabold">Tools</Label>
           <ToolPicker
             tools={data.tools}
             onChange={(nextTools) => update({ tools: nextTools })}

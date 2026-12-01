@@ -34,7 +34,7 @@ export function ToolPicker({
         return (
           <label
             key={item.id}
-            className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-background/60 p-2.5 transition-colors hover:bg-muted/50"
+            className="flex cursor-pointer items-start gap-2.5 rounded-control border-2 border-outline bg-card p-2.5 transition-colors hover:bg-muted"
           >
             <Checkbox
               checked={checked}
@@ -45,9 +45,9 @@ export function ToolPicker({
               <div className="flex items-center gap-1.5">
                 <AppIcon
                   icon={getToolIcon(item.id)}
-                  className="size-3.5 text-muted-foreground"
+                  className="size-3.5 text-foreground"
                 />
-                <span className="text-xs font-medium">{item.name}</span>
+                <span className="font-mono text-xs font-medium">{item.name}</span>
               </div>
               <span className="text-[11px] leading-snug text-muted-foreground">
                 {item.description}

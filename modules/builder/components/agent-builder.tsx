@@ -6,7 +6,6 @@ import {
   Add01Icon,
   AlertCircleIcon,
   ArrowLeft01Icon,
-  BotIcon,
   CheckmarkCircle02Icon,
   Edit02Icon,
   FloppyDiskIcon,
@@ -14,6 +13,7 @@ import {
   PlayIcon,
   Settings01Icon,
 } from "@hugeicons/core-free-icons";
+import { AgentFace, getAgentTone } from "@/components/agent-face";
 import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -48,6 +54,7 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
   const nodes = useCanvasStore((s) => s.nodes);
   const edges = useCanvasStore((s) => s.edges);
   const isDirty = useCanvasStore((s) => s.isDirty);
+  const runFaceState = useCanvasStore((s) => s.runFaceState);
   const addNode = useCanvasStore((s) => s.addNode);
   const markSaved = useCanvasStore((s) => s.markSaved);
 
@@ -82,15 +89,15 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
       await saveCanvas.mutateAsync({ canvas });
       markSaved();
       toast.add({
-        title: "Canvas saved",
-        description: "Your workflow definition has been saved.",
+        title: "Saved",
+        description: "Your workflow is up to date.",
         type: "success",
       });
     } catch (error) {
       toast.add({
-        title: "Failed to save",
+        title: "Could not save",
         description:
-          error instanceof Error ? error.message : "Could not save canvas.",
+          error instanceof Error ? error.message : "Could not save workflow.",
         type: "error",
       });
     }
@@ -105,7 +112,7 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
         welcomeMessage: welcomeDraft,
       });
       setEditOpen(false);
-      toast.add({ title: "Agent updated", type: "success" });
+      toast.add({ title: "Details saved", type: "success" });
     } catch (error) {
       toast.add({
         title: "Update failed",
@@ -117,24 +124,30 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
   }
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2">
-        <div className="flex items-center gap-2">
+    <div className="flex h-[calc(100vh-4rem)] flex-col">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-outline bg-panel px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Link
             href="/agents"
-            className="inline-flex size-8 items-center justify-center rounded-lg border border-border hover:bg-muted"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-control border-2 border-outline bg-card shadow-hard-sm transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
             aria-label="Back to agents"
           >
             <AppIcon icon={ArrowLeft01Icon} className="size-4" />
           </Link>
-          <span className="text-xl">{agent.icon}</span>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <h1 className="text-sm font-semibold">{agent.name}</h1>
-              <Button
+
+          <AgentFace
+            tone={getAgentTone(agent.id)}
+            state={runFaceState}
+            size={36}
+          />
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate font-heading text-base font-extrabold tracking-tight">
+                {agent.name}
+              </h1>
+              <button
                 type="button"
-                variant="ghost"
-                size="icon-xs"
                 onClick={() => {
                   setNameDraft(agent.name);
                   setDescDraft(agent.description);
@@ -142,71 +155,71 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
                   setEditOpen(true);
                 }}
                 aria-label="Rename or edit agent"
+                className="inline-flex size-6 items-center justify-center rounded-control border-2 border-outline bg-card text-foreground transition-colors hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
-                <AppIcon icon={Edit02Icon} className="size-3.5" />
-              </Button>
-              {isDirty && (
-                <Badge variant="outline" className="text-[10px]">
+                <AppIcon icon={Edit02Icon} className="size-3" />
+              </button>
+              {isDirty ? (
+                <Badge variant="lemon" className="-rotate-2">
                   Unsaved
+                </Badge>
+              ) : (
+                <Badge variant="mint" className="-rotate-2">
+                  Saved
                 </Badge>
               )}
             </div>
             {agent.description && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="truncate text-xs text-muted-foreground">
                 {agent.description}
               </p>
             )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {graphStatus && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {graphStatus && !graphStatus.valid && (
             <Badge
-              variant={graphStatus.valid ? "secondary" : "destructive"}
-              className="gap-1 text-[11px]"
-              title={
-                graphStatus.valid ? "Workflow is valid" : graphStatus.errors.join(" ")
-              }
+              variant="destructive"
+              className="gap-1 rotate-1"
+              title={graphStatus.errors.join(" ")}
             >
-              <AppIcon
-                icon={
-                  graphStatus.valid ? CheckmarkCircle02Icon : AlertCircleIcon
-                }
-                className="size-3"
-              />
-              {graphStatus.valid ? "Graph valid" : graphStatus.errors[0]}
+              <AppIcon icon={AlertCircleIcon} className="size-3" />
+              {graphStatus.errors[0]}
             </Badge>
           )}
 
-          <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => addNode("start")}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button type="button" variant="outline" size="sm" />}
             >
-              <AppIcon icon={PlayIcon} className="size-3" />
-              + Start
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => addNode("agent")}
-            >
-              <AppIcon icon={BotIcon} className="size-3" />
-              + Agent
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => addNode("end")}
-            >
-              <AppIcon icon={Add01Icon} className="size-3" />
-              + End
-            </Button>
-          </div>
+              <AppIcon icon={Add01Icon} className="size-3.5" />
+              Add node
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                onClick={() => addNode("start")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={PlayIcon} className="size-4" />
+                Start node
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("agent")}
+                className="cursor-pointer font-medium"
+              >
+                <AgentFace tone="tangerine" size={16} />
+                Agent node
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => addNode("end")}
+                className="cursor-pointer font-medium"
+              >
+                <AppIcon icon={CheckmarkCircle02Icon} className="size-4" />
+                End node
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           <Button
             type="button"
@@ -224,13 +237,13 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1fr_400px]">
-        <div className="min-h-80 border-b border-border lg:border-r lg:border-b-0">
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1fr_410px]">
+        <div className="min-h-80 border-b-[3px] border-outline lg:border-r-[3px] lg:border-b-0">
           <AgentCanvas />
         </div>
 
-        <div className="flex min-h-0 flex-col bg-card">
-          <div className="border-b border-border px-3 py-2">
+        <div className="flex min-h-0 flex-col bg-panel">
+          <div className="border-b-[3px] border-outline px-3 py-2.5">
             <Tabs
               value={rightTab}
               onValueChange={(val) => {
@@ -240,16 +253,16 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
               }}
             >
               <TabsList className="w-full">
-                <TabsTrigger value="chat" className="flex-1 gap-1.5 text-xs">
+                <TabsTrigger value="chat" className="flex-1 gap-1.5 text-xs font-extrabold">
                   <AppIcon icon={Message01Icon} className="size-3.5" />
-                  Test Chat
+                  Chat
                 </TabsTrigger>
                 <TabsTrigger
                   value="settings"
-                  className="flex-1 gap-1.5 text-xs"
+                  className="flex-1 gap-1.5 text-xs font-extrabold"
                 >
                   <AppIcon icon={Settings01Icon} className="size-3.5" />
-                  Node Settings
+                  Settings
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -268,14 +281,14 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit Agent Details</DialogTitle>
+            <DialogTitle>Edit agent details</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => void handleSaveMetadata(e)}
             className="flex flex-col gap-3"
           >
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="edit-agent-name" className="text-xs">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="edit-agent-name" className="text-xs font-extrabold">
                 Name
               </Label>
               <Input
@@ -285,8 +298,8 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
                 required
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="edit-agent-desc" className="text-xs">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="edit-agent-desc" className="text-xs font-extrabold">
                 Description
               </Label>
               <Input
@@ -295,9 +308,12 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
                 onChange={(e) => setDescDraft(e.target.value)}
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="edit-agent-welcome" className="text-xs">
-                Welcome Message
+            <div className="flex flex-col gap-1.5">
+              <Label
+                htmlFor="edit-agent-welcome"
+                className="text-xs font-extrabold"
+              >
+                Welcome message
               </Label>
               <Textarea
                 id="edit-agent-welcome"

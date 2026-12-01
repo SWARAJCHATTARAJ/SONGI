@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { Logo } from "@/components/logo";
+import { NavLink } from "@/components/nav-link";
 import { ModeToggle } from "@/components/ui/mode-toggle";
 import { Spinner } from "@/components/ui/spinner";
 import { requireAuth } from "@/modules/auth/actions";
@@ -15,22 +15,12 @@ async function AuthenticatedDashboard({
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/80 px-4 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b-[3px] border-outline bg-panel px-4 sm:px-6">
         <div className="flex items-center gap-6">
           <Logo href="/agents" />
-          <nav className="flex items-center gap-4 text-sm">
-            <Link
-              href="/agents"
-              className="text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Agents
-            </Link>
-            <Link
-              href="/agents/new"
-              className="text-muted-foreground transition-colors hover:text-foreground"
-            >
-              New Agent
-            </Link>
+          <nav aria-label="Main navigation" className="flex items-center gap-4">
+            <NavLink href="/agents">Agents</NavLink>
+            <NavLink href="/agents/new">New agent</NavLink>
           </nav>
         </div>
 
@@ -53,7 +43,7 @@ export default function DashboardLayout({
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center">
+        <div className="flex min-h-screen items-center justify-center bg-background">
           <Spinner className="size-6" />
         </div>
       }

@@ -24,7 +24,7 @@ export function NewAgentPageContent() {
   );
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [icon, setIcon] = useState("🤖");
+  const [icon, setIcon] = useState("face");
 
   function handleSelectTemplate(templateId: string) {
     const tpl = templates.find((t) => t.id === templateId);
@@ -42,13 +42,13 @@ export function NewAgentPageContent() {
         templateId: selectedTemplateId ?? undefined,
         name: name.trim(),
         description: description.trim(),
-        icon: icon.trim() || "🤖",
+        icon: icon.trim() || "face",
       });
       toast.add({ title: "Agent created", type: "success" });
       router.push(`/agents/${created.id}/builder`);
     } catch (error) {
       toast.add({
-        title: "Failed to create agent",
+        title: "Could not create agent",
         description:
           error instanceof Error ? error.message : "Could not create agent.",
         type: "error",
@@ -57,28 +57,28 @@ export function NewAgentPageContent() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-8">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-7 px-4 py-8 sm:px-6">
       <div className="flex items-center gap-3">
         <Link
           href="/agents"
-          className="inline-flex size-8 items-center justify-center rounded-lg border border-border hover:bg-muted"
+          className="inline-flex size-9 items-center justify-center rounded-control border-2 border-outline bg-panel shadow-hard-sm transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
           aria-label="Back to agents"
         >
           <AppIcon icon={ArrowLeft01Icon} className="size-4" />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">New Agent</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight">New agent</h1>
           <p className="text-sm text-muted-foreground">
-            Pick a starter template or configure a blank agent.
+            Pick a starter template or start with a blank canvas.
           </p>
         </div>
       </div>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">
-          Templates (optional)
+        <h2 className="text-sm font-extrabold tracking-tight text-foreground">
+          Starter templates
         </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {templates.map((tpl) => (
             <TemplateCard
               key={tpl.id}
@@ -92,38 +92,23 @@ export function NewAgentPageContent() {
 
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5"
+        className="flex flex-col gap-4 rounded-card border-[3px] border-outline bg-panel p-5 shadow-hard"
       >
-        <div className="grid grid-cols-[80px_1fr] gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="agent-icon" className="text-xs">
-              Icon
-            </Label>
-            <Input
-              id="agent-icon"
-              value={icon}
-              onChange={(e) => setIcon(e.target.value)}
-              maxLength={8}
-              className="text-center text-lg"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="agent-name" className="text-xs">
-              Name
-            </Label>
-            <Input
-              id="agent-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="My Research Agent"
-              required
-            />
-          </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="agent-name" className="text-xs font-extrabold">
+            Name
+          </Label>
+          <Input
+            id="agent-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Research buddy"
+            required
+          />
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="agent-desc" className="text-xs">
+          <Label htmlFor="agent-desc" className="text-xs font-extrabold">
             Description
           </Label>
           <Textarea
@@ -131,14 +116,14 @@ export function NewAgentPageContent() {
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="What does this agent help with?"
+            placeholder="What should this friend help with?"
           />
         </div>
 
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2.5 pt-1">
           <Link
             href="/agents"
-            className="inline-flex h-8 items-center justify-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-muted"
+            className="inline-flex h-9 items-center justify-center rounded-control border-2 border-outline bg-card px-4 text-xs font-extrabold shadow-hard-sm transition-transform hover:bg-muted focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
           >
             Cancel
           </Link>
@@ -147,7 +132,7 @@ export function NewAgentPageContent() {
             disabled={createAgent.isPending || !name.trim()}
           >
             {createAgent.isPending ? <Spinner className="size-4" /> : null}
-            Create & Open Builder
+            Create & open builder
           </Button>
         </div>
       </form>

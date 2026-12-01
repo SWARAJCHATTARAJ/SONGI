@@ -1,18 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Add01Icon,
   AlertCircleIcon,
+  ArrowRight01Icon,
   CheckmarkCircle02Icon,
   Delete02Icon,
   SentIcon,
 } from "@hugeicons/core-free-icons";
+import { AgentFace, getAgentTone } from "@/components/agent-face";
 import { AppIcon } from "@/components/app-icon";
+import { Badge } from "@/components/ui/badge";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   Message,
+  MessageAvatar,
   MessageContent,
   MessageGroup,
 } from "@/components/ui/message";
@@ -25,16 +34,6 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Trace,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-  TraceDescription,
-  TraceIcon,
-  TraceLine,
-  TraceTitle,
-} from "@/components/ui/trace";
 import { toast } from "@/components/ui/toast";
 import {
   useAgentConversations,
@@ -43,6 +42,7 @@ import {
 } from "@/modules/agents/hooks/use-agents";
 import { agentQueryKeys } from "@/modules/agents/lib/query-keys";
 import type { AgentDto, MessageDto } from "@/modules/agents/lib/serializers";
+import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 import { streamAgentRun } from "@/modules/playground/lib/stream-client";
 import type { ToolEvent } from "@/modules/workflows/lib/schema";
 import { useQueryClient } from "@tanstack/react-query";
@@ -51,60 +51,86 @@ function ToolEventsTrace({ events }: { events: ToolEvent[] }) {
   if (events.length === 0) return null;
 
   return (
-    <Trace className="mb-1.5">
+    <div className="mb-1 flex flex-col gap-2">
       {events.map((ev) => (
-        <TraceCollapsible key={ev.id}>
-          <TraceCollapsibleTrigger>
-            <TraceLine
-              status={
-                ev.status === "running"
-                  ? "running"
-                  : ev.status === "error"
-                    ? "error"
-                    : undefined
-              }
-            >
-              <TraceIcon>
-                {ev.status === "running" ? (
-                  <Spinner className="size-3.5" />
-                ) : ev.status === "error" ? (
-                  <AppIcon icon={AlertCircleIcon} className="size-3.5" />
-                ) : (
-                  <AppIcon
-                    icon={CheckmarkCircle02Icon}
-                    className="size-3.5 text-primary"
-                  />
-                )}
-              </TraceIcon>
-              <TraceTitle>{ev.toolName}</TraceTitle>
-              {ev.durationMs !== undefined && (
-                <TraceDescription>{ev.durationMs}ms</TraceDescription>
+        <Collapsible
+          key={ev.id}
+          className="rounded-control border-2 border-dashed border-mint bg-card px-3 py-2"
+        >
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+            <div className="flex min-w-0 items-center gap-2">
+              <AppIcon
+                icon={ArrowRight01Icon}
+                className="size-3.5 shrink-0 text-mint transition-transform group-aria-expanded:rotate-90"
+              />
+              {ev.status === "running" ? (
+                <Spinner className="size-3.5 text-lemon" />
+              ) : ev.status === "error" ? (
+                <AppIcon
+                  icon={AlertCircleIcon}
+                  className="size-3.5 text-destructive"
+                />
+              ) : (
+                <AppIcon
+                  icon={CheckmarkCircle02Icon}
+                  className="size-3.5 text-mint"
+                />
               )}
-            </TraceLine>
-          </TraceCollapsibleTrigger>
-          <TraceCollapsibleContent>
-            <div className="flex flex-col gap-1.5 text-xs">
+              <span className="truncate font-mono text-xs font-medium text-foreground">
+                {ev.toolName}
+              </span>
+              {ev.durationMs !== undefined && (
+                <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                  {ev.durationMs}ms
+                </span>
+              )}
+            </div>
+
+            <Badge
+              variant={
+                ev.status === "error"
+                  ? "destructive"
+                  : ev.status === "running"
+                    ? "lemon"
+                    : "mint"
+              }
+              className="h-5 -rotate-2 px-2 text-[10px]"
+            >
+              {ev.status === "error"
+                ? "Failed"
+                : ev.status === "running"
+                  ? "Running"
+                  : "Done"}
+            </Badge>
+          </CollapsibleTrigger>
+
+          <CollapsibleContent className="pt-2">
+            <div className="flex flex-col gap-1.5 border-t-2 border-dashed border-mint/40 pt-2 text-xs">
               {ev.input !== undefined && (
                 <div>
-                  <span className="font-semibold text-foreground">Input: </span>
-                  <code className="break-all font-mono text-[11px]">
+                  <span className="font-mono text-[11px] font-bold text-foreground">
+                    input:{" "}
+                  </span>
+                  <code className="break-all font-mono text-[11px] text-muted-foreground">
                     {JSON.stringify(ev.input)}
                   </code>
                 </div>
               )}
               {ev.output && (
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 font-mono text-[11px]">
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-control border-2 border-outline bg-background p-2 font-mono text-[11px] text-foreground">
                   {ev.output}
                 </pre>
               )}
               {ev.error && (
-                <p className="text-destructive">{ev.error}</p>
+                <p className="font-mono text-[11px] text-destructive">
+                  {ev.error}
+                </p>
               )}
             </div>
-          </TraceCollapsibleContent>
-        </TraceCollapsible>
+          </CollapsibleContent>
+        </Collapsible>
       ))}
-    </Trace>
+    </div>
   );
 }
 
@@ -116,6 +142,10 @@ export function ChatPanel({
   hasUnsavedChanges: boolean;
 }) {
   const queryClient = useQueryClient();
+  const setRunVisualState = useCanvasStore((s) => s.setRunVisualState);
+  const runFaceState = useCanvasStore((s) => s.runFaceState);
+  const faceResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const { data: conversations = [], isLoading } = useAgentConversations(
     agent.id
   );
@@ -133,6 +163,14 @@ export function ChatPanel({
   const [streamingContent, setStreamingContent] = useState("");
   const [streamingTools, setStreamingTools] = useState<ToolEvent[]>([]);
 
+  useEffect(() => {
+    return () => {
+      if (faceResetTimerRef.current) {
+        clearTimeout(faceResetTimerRef.current);
+      }
+    };
+  }, []);
+
   const activeConversation =
     conversations.find((c) => c.id === selectedConversationId) ??
     conversations[0];
@@ -144,10 +182,14 @@ export function ChatPanel({
 
     if (hasUnsavedChanges) {
       toast.add({
-        title: "Unsaved canvas changes",
-        description: "Save the canvas first so the test chat uses your latest edits.",
+        title: "Unsaved workflow edits",
+        description: "Save first so the chat uses your latest changes.",
         type: "warning",
       });
+    }
+
+    if (faceResetTimerRef.current) {
+      clearTimeout(faceResetTimerRef.current);
     }
 
     setInput("");
@@ -155,8 +197,14 @@ export function ChatPanel({
     setPendingUserMessage(prompt);
     setStreamingContent("");
     setStreamingTools([]);
+    setRunVisualState({
+      isRunActive: true,
+      activeNodeId: null,
+      runFaceState: "thinking",
+    });
 
     let currentConvId = activeConversation?.id;
+    let sawError = false;
 
     try {
       await streamAgentRun({
@@ -178,8 +226,9 @@ export function ChatPanel({
               )
             );
           } else if (event.type === "error") {
+            sawError = true;
             toast.add({
-              title: "Agent run failed",
+              title: "Run failed",
               description: event.error,
               type: "error",
             });
@@ -189,10 +238,11 @@ export function ChatPanel({
         },
       });
     } catch (error) {
+      sawError = true;
       toast.add({
         title: "Chat error",
         description:
-          error instanceof Error ? error.message : "Failed to stream response",
+          error instanceof Error ? error.message : "Could not stream response.",
         type: "error",
       });
     } finally {
@@ -200,6 +250,17 @@ export function ChatPanel({
       setPendingUserMessage(null);
       setStreamingContent("");
       setStreamingTools([]);
+      setRunVisualState({
+        isRunActive: false,
+        activeNodeId: null,
+        runFaceState: sawError ? "error" : "done",
+      });
+      faceResetTimerRef.current = setTimeout(
+        () => {
+          setRunVisualState({ runFaceState: "idle" });
+        },
+        sawError ? 2500 : 1000
+      );
       await queryClient.invalidateQueries({
         queryKey: agentQueryKeys.conversations(agent.id),
       });
@@ -208,7 +269,7 @@ export function ChatPanel({
 
   return (
     <div className="flex h-full flex-col bg-background">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+      <div className="flex items-center justify-between gap-2 border-b-[3px] border-outline bg-panel px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Select
             value={activeConversation?.id ?? ""}
@@ -229,10 +290,10 @@ export function ChatPanel({
           </Select>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="icon-sm"
             disabled={isStreaming || createConversation.isPending}
             onClick={async () => {
@@ -246,7 +307,7 @@ export function ChatPanel({
           {activeConversation && (
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="icon-sm"
               disabled={isStreaming || deleteConversation.isPending}
               onClick={async () => {
@@ -255,10 +316,7 @@ export function ChatPanel({
               }}
               aria-label="Delete conversation"
             >
-              <AppIcon
-                icon={Delete02Icon}
-                className="size-4 text-muted-foreground hover:text-destructive"
-              />
+              <AppIcon icon={Delete02Icon} className="size-4" />
             </Button>
           )}
         </div>
@@ -271,11 +329,17 @@ export function ChatPanel({
           </div>
         ) : messages.length === 0 && !pendingUserMessage ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-            <div className="text-3xl">{agent.icon}</div>
+            <AgentFace
+              tone={getAgentTone(agent.id)}
+              state={runFaceState}
+              size={64}
+            />
             <div className="max-w-xs space-y-1">
-              <p className="text-sm font-semibold">{agent.name}</p>
+              <p className="font-heading text-base font-extrabold tracking-tight">
+                {agent.name}
+              </p>
               <p className="text-xs text-muted-foreground">
-                {agent.welcomeMessage || "Send a message to test your agent."}
+                {agent.welcomeMessage || "Send a message to test your friend."}
               </p>
             </div>
             {agent.starterPrompts.length > 0 && (
@@ -302,12 +366,17 @@ export function ChatPanel({
                 key={msg.id}
                 align={msg.role === "user" ? "end" : "start"}
               >
+                {msg.role === "assistant" && (
+                  <MessageAvatar className="border-2 border-outline bg-tangerine p-0.5">
+                    <AgentFace tone="tangerine" size={28} />
+                  </MessageAvatar>
+                )}
                 <MessageContent>
                   {msg.role === "assistant" && (
                     <ToolEventsTrace events={msg.toolEvents} />
                   )}
                   <Bubble
-                    variant={msg.role === "user" ? "default" : "muted"}
+                    variant={msg.role === "user" ? "default" : "cream"}
                     align={msg.role === "user" ? "end" : "start"}
                   >
                     <BubbleContent className="whitespace-pre-wrap">
@@ -332,12 +401,15 @@ export function ChatPanel({
 
             {isStreaming && (
               <Message align="start">
+                <MessageAvatar className="border-2 border-outline bg-tangerine p-0.5">
+                  <AgentFace tone="tangerine" state="thinking" size={28} />
+                </MessageAvatar>
                 <MessageContent>
                   <ToolEventsTrace events={streamingTools} />
-                  <Bubble variant="muted" align="start">
+                  <Bubble variant="cream" align="start">
                     <BubbleContent className="whitespace-pre-wrap">
                       {streamingContent || (
-                        <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <span className="inline-flex items-center gap-2 font-mono text-xs text-ink-dark">
                           <Spinner className="size-3.5" /> Thinking...
                         </span>
                       )}
@@ -355,7 +427,7 @@ export function ChatPanel({
           e.preventDefault();
           void handleSend();
         }}
-        className="border-t border-border p-3"
+        className="border-t-[3px] border-outline bg-panel p-3"
       >
         <div className="flex items-end gap-2">
           <Textarea
@@ -368,13 +440,14 @@ export function ChatPanel({
                 void handleSend();
               }
             }}
-            placeholder="Message your agent..."
+            placeholder="Say hi to your agent..."
             disabled={isStreaming}
-            className="min-h-10 resize-none text-sm"
+            className="min-h-11 resize-none text-sm"
           />
           <Button
             type="submit"
-            size="icon"
+            variant="tangerine"
+            size="icon-lg"
             disabled={isStreaming || !input.trim()}
             aria-label="Send message"
           >
