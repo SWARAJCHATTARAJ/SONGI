@@ -12,7 +12,10 @@ import type {
 } from "@/modules/workflows/lib/schema";
 import { PrismaCheckpointSaver } from "./checkpointer";
 import { compileWorkflowGraph } from "./compile-workflow";
-import type { StreamEmitter } from "./run-agent-node";
+import {
+  extractTextContent,
+  type StreamEmitter,
+} from "./run-agent-node";
 import {
   createRunRecord,
   finalizeRunRecord,
@@ -225,7 +228,7 @@ export async function runAgentWorkflow(params: {
         : rawFinalState.lastOutput ||
           (() => {
             const last = rawFinalState.messages.at(-1);
-            return typeof last?.content === "string" ? last.content : "";
+            return last ? extractTextContent(last.content) : "";
           })();
 
     const totalTokens = collectedNodeRuns.reduce(

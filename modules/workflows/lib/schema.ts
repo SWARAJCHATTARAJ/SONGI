@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const llmProviderSchema = z.enum(["groq", "openai", "nvidia"]);
+export const llmProviderSchema = z.enum(["groq", "nvidia"]);
 export type LlmProvider = z.infer<typeof llmProviderSchema>;
 
 export const githubConfigSchema = z.object({
@@ -33,7 +33,7 @@ export type AgentToolRef = z.infer<typeof agentToolRefSchema>;
 
 export const agentModelConfigSchema = z.object({
   provider: llmProviderSchema.default("groq"),
-  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  modelId: z.string().trim().min(1).default("default"),
 });
 
 export const agentDefinitionSchema = z.object({
@@ -41,7 +41,7 @@ export const agentDefinitionSchema = z.object({
   instructions: z.string().default("You are a helpful assistant."),
   model: agentModelConfigSchema.default({
     provider: "groq",
-    modelId: "llama-3.3-70b-versatile",
+    modelId: "default",
   }),
   tools: z.array(agentToolRefSchema).default([]),
   memory: z
@@ -87,7 +87,8 @@ export const agentNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Agent"),
   instructions: z.string().default("You are a helpful assistant."),
   provider: llmProviderSchema.default("groq"),
-  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  modelId: z.string().trim().min(1).default("default"),
+  preferSmallModel: z.boolean().optional(),
   credentialId: z.string().trim().min(1).optional(),
   tools: z.array(agentToolRefSchema).default([]),
   memoryEnabled: z.boolean().default(false),
@@ -116,7 +117,7 @@ export const routerNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Router"),
   mode: z.enum(["rule", "llm"]).default("rule"),
   provider: llmProviderSchema.default("groq"),
-  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  modelId: z.string().trim().min(1).default("default"),
   instructions: z
     .string()
     .default("Choose the best matching branch for the user request."),
@@ -135,7 +136,7 @@ export type RouterNodeData = z.infer<typeof routerNodeDataSchema>;
 export const supervisorNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Supervisor"),
   provider: llmProviderSchema.default("groq"),
-  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  modelId: z.string().trim().min(1).default("default"),
   instructions: z
     .string()
     .default(
@@ -149,7 +150,7 @@ export const mergeNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Merge"),
   mode: z.enum(["concat", "summarize"]).default("concat"),
   provider: llmProviderSchema.default("groq"),
-  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  modelId: z.string().trim().min(1).default("default"),
   instructions: z
     .string()
     .default("Combine the outputs from all branches into one clear answer."),

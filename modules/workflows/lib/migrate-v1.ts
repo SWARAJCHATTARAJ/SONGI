@@ -5,11 +5,60 @@ import {
   type CanvasState,
 } from "./schema";
 
+export function sanitizeLegacyDefinition(rawDefinition: unknown): unknown {
+  if (!rawDefinition || typeof rawDefinition !== "object") return rawDefinition;
+  const def = rawDefinition as Record<string, unknown>;
+  if (
+    def.model &&
+    typeof def.model === "object" &&
+    (def.model as Record<string, unknown>).provider === "openai"
+  ) {
+    return {
+      ...def,
+      model: {
+        ...(def.model as Record<string, unknown>),
+        provider: "groq",
+        modelId: "default",
+      },
+    };
+  }
+  return rawDefinition;
+}
+
+export function sanitizeLegacyCanvas(rawCanvas: unknown): unknown {
+  if (!rawCanvas || typeof rawCanvas !== "object") return rawCanvas;
+  const obj = rawCanvas as Record<string, unknown>;
+  if (!Array.isArray(obj.nodes)) return rawCanvas;
+
+  return {
+    ...obj,
+    nodes: obj.nodes.map((node) => {
+      if (!node || typeof node !== "object") return node;
+      const n = node as Record<string, unknown>;
+      if (!n.data || typeof n.data !== "object") return node;
+      const data = n.data as Record<string, unknown>;
+      if (data.provider === "openai") {
+        return {
+          ...n,
+          data: {
+            ...data,
+            provider: "groq",
+            modelId: "default",
+          },
+        };
+      }
+      return node;
+    }),
+  };
+}
+
 /**
  * Converts a v1 AgentDefinition into a default 3-node Start -> Agent -> End canvas.
  */
 export function definitionToDefaultCanvas(rawDefinition: unknown): CanvasState {
-  const def: AgentDefinition = agentDefinitionSchema.parse(rawDefinition ?? {});
+  const def: AgentDefinition = agentDefinitionSchema.parse(
+    sanitizeLegacyDefinition(rawDefinition) ?? {}
+  );
 
   return {
     nodes: [
@@ -65,7 +114,7 @@ export function ensureCanvasState(
   rawCanvas: unknown,
   rawDefinition: unknown
 ): CanvasState {
-  const parsed = canvasStateSchema.safeParse(rawCanvas);
+  const parsed = canvasStateSchema.safeParse(sanitizeLegacyCanvas(rawCanvas));
   if (parsed.success && parsed.data.nodes.length > 0) {
     return parsed.data;
   }

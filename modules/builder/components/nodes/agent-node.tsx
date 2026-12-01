@@ -1,13 +1,16 @@
 "use client";
 
+import { useEffect } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { AlertCircleIcon } from "@hugeicons/core-free-icons";
 import { AgentFace } from "@/components/agent-face";
 import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { useProviderModels } from "@/modules/builder/hooks/use-models";
 import {
-  modelSupportsTools,
+  isLegacyUnavailableModelId,
+  modelToolTestKey,
   PROVIDER_LABELS,
 } from "@/modules/builder/lib/models";
 import type { FlowNode } from "@/modules/builder/lib/serialize";
@@ -20,11 +23,24 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
   const activeNodeId = useCanvasStore((s) => s.activeNodeId);
   const isRunActive = useCanvasStore((s) => s.isRunActive);
   const runFaceState = useCanvasStore((s) => s.runFaceState);
+  const toolTestResults = useCanvasStore((s) => s.toolTestResults);
+  const hydrateToolTestResults = useCanvasStore(
+    (s) => s.hydrateToolTestResults
+  );
+
+  useEffect(() => {
+    hydrateToolTestResults();
+  }, [hydrateToolTestResults]);
 
   const parsed = agentNodeDataSchema.safeParse(data);
   const nodeData = parsed.success
     ? parsed.data
     : agentNodeDataSchema.parse({});
+
+  const modelsQuery = useProviderModels(
+    nodeData.provider,
+    nodeData.credentialId
+  );
 
   const isRunningThis = isRunActive && activeNodeId === id;
   const faceState = isRunningThis
@@ -33,9 +49,15 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
       ? runFaceState
       : "idle";
 
-  const toolWarning =
-    nodeData.tools.length > 0 &&
-    !modelSupportsTools(nodeData.provider, nodeData.modelId);
+  const toolTestStatus =
+    toolTestResults[modelToolTestKey(nodeData.provider, nodeData.modelId)];
+  const toolWarning = nodeData.tools.length > 0 && toolTestStatus !== "passed";
+
+  const isUnavailableModel =
+    nodeData.modelId !== "default" &&
+    (isLegacyUnavailableModelId(nodeData.modelId) ||
+      (modelsQuery.data?.source === "api" &&
+        !modelsQuery.data.models.some((m) => m.id === nodeData.modelId)));
 
   return (
     <NodeShell
@@ -72,10 +94,19 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
         </p>
       )}
 
+      {isUnavailableModel && (
+        <div className="mt-2 flex items-center gap-1.5 rounded-control border-2 border-ink-dark bg-lemon px-2 py-1 text-[10px] font-bold text-ink-dark">
+          <AppIcon icon={AlertCircleIcon} className="size-3 shrink-0" />
+          Model unavailable · using default
+        </div>
+      )}
+
       {toolWarning && (
         <div className="mt-2 flex items-center gap-1.5 rounded-control border-2 border-ink-dark bg-lemon px-2 py-1 text-[10px] font-bold text-ink-dark">
           <AppIcon icon={AlertCircleIcon} className="size-3 shrink-0" />
-          Model lacks tool calling
+          {toolTestStatus === "failed"
+            ? "Tool calling test failed"
+            : "Tool calling not verified"}
         </div>
       )}
 

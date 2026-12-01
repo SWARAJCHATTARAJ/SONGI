@@ -37,7 +37,9 @@ import {
   resolveForEachItems,
   type AppExecutorDeps,
 } from "./app-executors";
+import { resolveRuntimeModel } from "./list-models";
 import { createChatModel } from "./llm-factory";
+import { withProviderExecution } from "./provider-limiter";
 import {
   addTokensAndCheckCap,
   estimateTokens,
@@ -170,16 +172,24 @@ function matchRuleCondition(condition: string, text: string): boolean {
 
 async function runStructuredDecision<T extends z.ZodTypeAny>(params: {
   modelFactory: typeof createChatModel;
-  provider: "groq" | "openai" | "nvidia";
+  provider: "groq" | "nvidia";
   modelId: string;
   schema: T;
   systemPrompt: string;
   userPrompt: string;
   signal?: AbortSignal;
 }): Promise<z.infer<T> | null> {
+  const resolved =
+    params.modelFactory === createChatModel
+      ? await resolveRuntimeModel({
+          provider: params.provider,
+          modelId: params.modelId,
+        })
+      : { modelId: params.modelId };
+
   const model = params.modelFactory({
     provider: params.provider,
-    modelId: params.modelId,
+    modelId: resolved.modelId,
     temperature: 0,
   });
 
@@ -191,7 +201,11 @@ async function runStructuredDecision<T extends z.ZodTypeAny>(params: {
   if (model.withStructuredOutput) {
     try {
       const structured = model.withStructuredOutput(params.schema);
-      const res = await structured.invoke(messages, { signal: params.signal });
+      const res = await withProviderExecution(
+        params.provider,
+        () => structured.invoke(messages, { signal: params.signal }),
+        { signal: params.signal }
+      );
       const parsed = params.schema.safeParse(res);
       if (parsed.success) return parsed.data;
     } catch {
@@ -200,13 +214,18 @@ async function runStructuredDecision<T extends z.ZodTypeAny>(params: {
   }
 
   try {
-    const raw = await model.invoke(
-      [
-        new SystemMessage(
-          `${params.systemPrompt}\nRespond ONLY with valid JSON matching the schema.`
+    const raw = await withProviderExecution(
+      params.provider,
+      () =>
+        model.invoke(
+          [
+            new SystemMessage(
+              `${params.systemPrompt}\nRespond ONLY with valid JSON matching the schema.`
+            ),
+            new HumanMessage(params.userPrompt),
+          ],
+          { signal: params.signal }
         ),
-        new HumanMessage(params.userPrompt),
-      ],
       { signal: params.signal }
     );
     const text = extractTextContent(raw.content).trim();
@@ -740,40 +759,59 @@ export function compileWorkflowGraph(
             let tokensUsed = 0;
 
             if (mergeData.mode === "summarize" && parts.length > 0) {
+              const resolved =
+                modelFactory === createChatModel
+                  ? await resolveRuntimeModel({
+                      provider: mergeData.provider,
+                      modelId: mergeData.modelId,
+                    })
+                  : { modelId: mergeData.modelId };
+
               const model = modelFactory({
                 provider: mergeData.provider,
-                modelId: mergeData.modelId,
+                modelId: resolved.modelId,
               });
               const resolvedInst = evaluateTemplate(
                 mergeData.instructions,
                 buildExpressionScope(state)
               );
-              const stream = await model.stream(
-                [
-                  new SystemMessage(resolvedInst),
-                  new HumanMessage(mergedText),
-                ],
-                { signal: nodeSignal }
-              );
               let summary = "";
               const inTokens = estimateTokens(mergedText);
               tokensUsed += inTokens;
               addTokensAndCheckCap(tokenTracker, inTokens);
-              for await (const chunk of stream) {
-                const delta = extractTextContent(chunk.content);
-                if (delta) {
-                  summary += delta;
-                  const dt = Math.max(1, estimateTokens(delta));
-                  tokensUsed += dt;
-                  addTokensAndCheckCap(tokenTracker, dt);
-                  context.emit?.({
-                    type: "token",
-                    nodeId: node.id,
-                    nodeName: mergeData.label,
-                    delta,
-                  });
-                }
-              }
+              let emittedAny = false;
+              await withProviderExecution(
+                mergeData.provider,
+                async () => {
+                  if (emittedAny) {
+                    throw new Error("Stream interrupted after partial output.");
+                  }
+                  const stream = await model.stream(
+                    [
+                      new SystemMessage(resolvedInst),
+                      new HumanMessage(mergedText),
+                    ],
+                    { signal: nodeSignal }
+                  );
+                  for await (const chunk of stream) {
+                    const delta = extractTextContent(chunk.content);
+                    if (delta) {
+                      emittedAny = true;
+                      summary += delta;
+                      const dt = Math.max(1, estimateTokens(delta));
+                      tokensUsed += dt;
+                      addTokensAndCheckCap(tokenTracker, dt);
+                      context.emit?.({
+                        type: "token",
+                        nodeId: node.id,
+                        nodeName: mergeData.label,
+                        delta,
+                      });
+                    }
+                  }
+                },
+                { signal: nodeSignal }
+              );
               mergedText = summary || mergedText;
             } else if (mergedText) {
               context.emit?.({

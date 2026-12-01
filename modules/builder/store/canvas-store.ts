@@ -14,6 +14,8 @@ import {
   type FlowEdge,
   type FlowNode,
 } from "@/modules/builder/lib/serialize";
+import { modelToolTestKey } from "@/modules/builder/lib/models";
+import type { LlmProvider } from "@/modules/workflows/lib/schema";
 import {
   agentNodeDataSchema,
   approvalNodeDataSchema,
@@ -46,6 +48,8 @@ type CanvasStoreState = {
   runFaceState: AgentFaceState;
   latestNodeStatuses: LatestNodeStatusDto;
   inspectedNodeId: string | null;
+  toolTestResults: Record<string, "passed" | "failed">;
+  toolTestHydrated: boolean;
   initFromCanvas: (agentId: string, canvas: CanvasState) => void;
   onNodesChange: (changes: NodeChangeset<FlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
@@ -57,6 +61,12 @@ type CanvasStoreState = {
   markSaved: () => void;
   setLatestNodeStatuses: (statuses: LatestNodeStatusDto) => void;
   setInspectedNodeId: (nodeId: string | null) => void;
+  hydrateToolTestResults: () => void;
+  setToolTestResult: (
+    provider: LlmProvider,
+    modelId: string,
+    status: "passed" | "failed"
+  ) => void;
   setRunVisualState: (patch: {
     isRunActive?: boolean;
     activeNodeId?: string | null;
@@ -147,6 +157,8 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   runFaceState: "idle",
   latestNodeStatuses: {},
   inspectedNodeId: null,
+  toolTestResults: {},
+  toolTestHydrated: false,
 
   initFromCanvas: (agentId, canvas) => {
     const flow = canvasStateToFlow(canvas);
@@ -261,6 +273,43 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
 
   setInspectedNodeId: (inspectedNodeId) => {
     set({ inspectedNodeId });
+  },
+
+  hydrateToolTestResults: () => {
+    if (get().toolTestHydrated || typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem("songi:tool-test-results");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        const clean: Record<string, "passed" | "failed"> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (v === "passed" || v === "failed") clean[k] = v;
+        }
+        set({ toolTestResults: clean, toolTestHydrated: true });
+        return;
+      }
+    } catch {
+      // ignore invalid storage
+    }
+    set({ toolTestHydrated: true });
+  },
+
+  setToolTestResult: (provider, modelId, status) => {
+    const key = modelToolTestKey(provider, modelId);
+    set((state) => {
+      const next = { ...state.toolTestResults, [key]: status };
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            "songi:tool-test-results",
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+      return { toolTestResults: next };
+    });
   },
 
   setRunVisualState: (patch) => {

@@ -247,7 +247,7 @@ export function CredentialsPageContent() {
               No credentials yet
             </h2>
             <p className="max-w-md text-xs text-muted-foreground">
-              Save your Groq, NVIDIA NIM, OpenAI, Slack, SMTP, or Google Sheets
+              Save your Groq, NVIDIA NIM, Slack, SMTP, or Google Sheets
               credentials here so workflows stay secret-free.
             </p>
             <Button type="button" onClick={() => setCreateOpen(true)}>

@@ -12,7 +12,7 @@ export function defaultDefinition(): AgentDefinition {
   return agentDefinitionSchema.parse({
     schemaVersion: 1,
     instructions: "You are a helpful assistant.",
-    model: { provider: "groq", modelId: "llama-3.3-70b-versatile" },
+    model: { provider: "groq", modelId: "default" },
     tools: [],
     memory: { enabled: false },
     limits: { maxToolCalls: 5, timeoutMs: 60000 },

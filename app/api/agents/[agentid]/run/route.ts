@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { parseAgentRecord } from "@/modules/agents/lib/serializers";
 import type { AgentStreamEvent } from "@/modules/playground/lib/stream-client";
+import { classifyLlmError } from "@/modules/runtime/lib/llm-errors";
 import { checkUserRunRateLimit } from "@/modules/runtime/lib/rate-limit";
 import { runAgentWorkflow } from "@/modules/runtime/lib/run-agent";
 import { validateCanvasGraph } from "@/modules/runtime/lib/validate-graph";
@@ -104,10 +105,11 @@ export async function POST(
     const isResume = "resume" in bodyData;
 
     let conversationId = bodyData.conversationId;
+    let existingTitle = "";
     if (conversationId) {
       const existingConversation = await prisma.conversation.findFirst({
         where: { id: conversationId, agentId: agent.id, userId },
-        select: { id: true },
+        select: { id: true, title: true },
       });
       if (!existingConversation) {
         return NextResponse.json(
@@ -115,8 +117,9 @@ export async function POST(
           { status: 404 }
         );
       }
+      existingTitle = existingConversation.title;
     } else if (!isResume) {
-      const title = bodyData.message.slice(0, 60);
+      const title = bodyData.message.trim().slice(0, 60) || "Conversation";
       const createdConversation = await prisma.conversation.create({
         data: {
           agentId: agent.id,
@@ -125,6 +128,7 @@ export async function POST(
         },
       });
       conversationId = createdConversation.id;
+      existingTitle = title;
     } else {
       return NextResponse.json(
         { error: "conversationId is required when resuming an approval." },
@@ -137,6 +141,20 @@ export async function POST(
       orderBy: { createdAt: "asc" },
       select: { role: true, content: true },
     });
+
+    if (
+      !isResume &&
+      priorMessages.length === 0 &&
+      (!existingTitle || existingTitle === "New conversation")
+    ) {
+      const autoTitle = bodyData.message.trim().slice(0, 60);
+      if (autoTitle) {
+        await prisma.conversation.update({
+          where: { id: conversationId },
+          data: { title: autoTitle },
+        });
+      }
+    }
 
     if (!isResume) {
       await prisma.message.create({
@@ -257,11 +275,14 @@ export async function POST(
             nodeSegments: result.nodeSegments,
           });
         } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "Failed to run agent workflow";
-          send({ type: "error", error: message });
+          const classified = classifyLlmError(error);
+          send({
+            type: "error",
+            error: classified.userMessage,
+            code: classified.code,
+            retryable: classified.retryable,
+            retryAfterSeconds: classified.retryAfterSeconds,
+          });
         } finally {
           controller.close();
         }

@@ -1,10 +1,9 @@
 import { getEnv } from "@/lib/env";
 
-export type EmbeddingProvider = "nvidia" | "openai";
+export type EmbeddingProvider = "nvidia";
 
 export type EmbedOptions = {
   inputType?: "passage" | "query";
-  providerOverride?: EmbeddingProvider;
   modelOverride?: string;
   signal?: AbortSignal;
 };
@@ -22,37 +21,16 @@ export function resolveEmbeddingConfig(options?: EmbedOptions): {
   dimensions: number;
 } {
   const env = getEnv();
-  const provider: EmbeddingProvider =
-    options?.providerOverride ??
-    env.EMBEDDING_PROVIDER ??
-    (env.NVIDIA_API_KEY ? "nvidia" : "openai");
-
   const dimensions = env.EMBEDDING_DIMENSIONS;
-
-  if (provider === "nvidia") {
-    const apiKey = env.NVIDIA_API_KEY;
-    if (!apiKey) {
-      throw new Error("NVIDIA_API_KEY is missing for NVIDIA embeddings.");
-    }
-    const base = env.NVIDIA_BASE_URL.replace(/\/$/, "");
-    return {
-      provider,
-      model: options?.modelOverride ?? env.EMBEDDING_MODEL ?? "nvidia/nv-embedqa-e5-v5",
-      url: `${base}/embeddings`,
-      apiKey,
-      dimensions,
-    };
-  }
-
-  const apiKey = env.OPENAI_API_KEY;
+  const apiKey = env.NVIDIA_API_KEY;
   if (!apiKey) {
-    throw new Error("OPENAI_API_KEY is missing for OpenAI embeddings.");
+    throw new Error("NVIDIA_API_KEY is missing for NVIDIA embeddings.");
   }
-
+  const base = env.NVIDIA_BASE_URL.replace(/\/$/, "");
   return {
-    provider,
-    model: options?.modelOverride ?? env.EMBEDDING_MODEL ?? "text-embedding-3-small",
-    url: "https://api.openai.com/v1/embeddings",
+    provider: "nvidia",
+    model: options?.modelOverride ?? env.EMBEDDING_MODEL ?? "nvidia/nv-embedqa-e5-v5",
+    url: `${base}/embeddings`,
     apiKey,
     dimensions,
   };

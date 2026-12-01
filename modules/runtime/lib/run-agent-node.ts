@@ -20,7 +20,9 @@ import type {
   MessageNodeSegment,
   ToolEvent,
 } from "@/modules/workflows/lib/schema";
+import { resolveRuntimeModel } from "./list-models";
 import { createChatModel } from "./llm-factory";
+import { withProviderExecution } from "./provider-limiter";
 
 export type StreamEmitter = (
   event:
@@ -69,15 +71,19 @@ export function extractTextContent(content: unknown): string {
     return content
       .map((part) => {
         if (typeof part === "string") return part;
-        if (
-          part &&
-          typeof part === "object" &&
-          "type" in part &&
-          part.type === "text" &&
-          "text" in part &&
-          typeof part.text === "string"
-        ) {
-          return part.text;
+        if (part && typeof part === "object") {
+          const obj = part as Record<string, unknown>;
+          const partType = typeof obj.type === "string" ? obj.type.toLowerCase() : "";
+          if (
+            partType === "thinking" ||
+            partType === "reasoning" ||
+            partType === "redacted_thinking"
+          ) {
+            return "";
+          }
+          if (partType === "text" && typeof obj.text === "string") {
+            return obj.text;
+          }
         }
         return "";
       })
@@ -165,6 +171,7 @@ export async function runAgentNode(params: {
   collectedToolEvents: ToolEvent[];
   collectedSegments?: MessageNodeSegment[];
   modelFactory?: typeof createChatModel;
+  resolveModelFn?: typeof resolveRuntimeModel;
   tokenTracker?: TokenTracker;
   expressionScope?: ExpressionScope;
 }): Promise<{ aiMessage: AIMessage; text: string; tokensUsed: number }> {
@@ -178,6 +185,7 @@ export async function runAgentNode(params: {
     collectedToolEvents,
     collectedSegments,
     modelFactory = createChatModel,
+    resolveModelFn,
     tokenTracker,
     expressionScope,
   } = params;
@@ -191,9 +199,20 @@ export async function runAgentNode(params: {
       })
     : undefined;
 
+  const shouldResolveModel =
+    Boolean(resolveModelFn) || modelFactory === createChatModel;
+  const resolvedModel = shouldResolveModel
+    ? await (resolveModelFn ?? resolveRuntimeModel)({
+        provider: data.provider,
+        modelId: data.modelId,
+        apiKeyOverride,
+        preferSmallModel: data.preferSmallModel,
+      })
+    : { modelId: data.modelId };
+
   const chatModel = modelFactory({
     provider: data.provider,
-    modelId: data.modelId,
+    modelId: resolvedModel.modelId,
     apiKeyOverride,
   });
 
@@ -216,13 +235,18 @@ export async function runAgentNode(params: {
     messages,
     data,
     summarize: async (transcript) => {
-      const res = await chatModel.invoke(
-        [
-          new SystemMessage(
-            "Summarize this earlier conversation briefly in 3-5 factual bullet points."
+      const res = await withProviderExecution(
+        data.provider,
+        () =>
+          chatModel.invoke(
+            [
+              new SystemMessage(
+                "Summarize this earlier conversation briefly in 3-5 factual bullet points."
+              ),
+              new HumanMessage(transcript),
+            ],
+            { signal }
           ),
-          new HumanMessage(transcript),
-        ],
         { signal }
       );
       return extractTextContent(res.content);
@@ -250,40 +274,59 @@ export async function runAgentNode(params: {
     localTokens += inputTokenEstimate;
     addTokensAndCheckCap(tokenTracker, inputTokenEstimate);
 
-    const stream = await runnable.stream(workingMessages, { signal });
     let assembled: AIMessageChunk | null = null;
     let turnText = "";
+    let emittedAny = false;
 
-    for await (const chunk of stream) {
-      if (signal?.aborted) {
-        throw new Error("Agent execution timed out.");
+    const streamTurn = async () => {
+      assembled = null;
+      turnText = "";
+      const stream = await runnable.stream(workingMessages, { signal });
+      for await (const chunk of stream) {
+        if (signal?.aborted) {
+          throw new Error("Agent execution timed out.");
+        }
+
+        assembled = assembled ? assembled.concat(chunk) : chunk;
+        const delta = extractTextContent(chunk.content);
+        if (delta) {
+          emittedAny = true;
+          turnText += delta;
+          const deltaEst = Math.max(1, estimateTokens(delta));
+          localTokens += deltaEst;
+          addTokensAndCheckCap(tokenTracker, deltaEst);
+          emit?.({
+            type: "token",
+            nodeId,
+            nodeName: data.label,
+            delta,
+          });
+        }
       }
+    };
 
-      assembled = assembled ? assembled.concat(chunk) : chunk;
-      const delta = extractTextContent(chunk.content);
-      if (delta) {
-        turnText += delta;
-        const deltaEst = Math.max(1, estimateTokens(delta));
-        localTokens += deltaEst;
-        addTokensAndCheckCap(tokenTracker, deltaEst);
-        emit?.({
-          type: "token",
-          nodeId,
-          nodeName: data.label,
-          delta,
-        });
-      }
-    }
+    await withProviderExecution(
+      data.provider,
+      async () => {
+        if (emittedAny) {
+          throw new Error("Stream interrupted after partial output.");
+        }
+        await streamTurn();
+      },
+      { signal }
+    );
 
-    const toolCalls = assembled?.tool_calls ?? [];
+    const assembledChunk = assembled as AIMessageChunk | null;
+    const toolCalls = assembledChunk?.tool_calls ?? [];
+    const safeContent = turnText || extractTextContent(assembledChunk?.content);
     const aiMsg = new AIMessage({
-      content: assembled?.content ?? turnText,
+      content: safeContent,
       tool_calls: toolCalls,
     });
     workingMessages.push(aiMsg);
 
     if (toolCalls.length === 0) {
-      finalText = turnText || extractTextContent(aiMsg.content);
+      finalText = safeContent;
       collectedSegments?.push({
         nodeId,
         nodeName: data.label,

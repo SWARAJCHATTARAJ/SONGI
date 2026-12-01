@@ -10,9 +10,6 @@ const emptyToUndefined = (value: unknown): unknown => {
 const optionalNonEmpty = () =>
   z.preprocess(emptyToUndefined, z.string().trim().min(1).optional());
 
-const defaultNonEmpty = (fallback: string) =>
-  z.preprocess(emptyToUndefined, z.string().trim().min(1).default(fallback));
-
 const defaultUrl = (fallback: string) =>
   z.preprocess(emptyToUndefined, z.string().trim().url().default(fallback));
 
@@ -59,15 +56,14 @@ const envSchema = z.object({
   TAVILY_API_KEY: optionalNonEmpty(),
   LLM_PROVIDER: z.preprocess(
     emptyToUndefined,
-    z.enum(["groq", "openai", "nvidia"]).default("groq")
+    z.enum(["groq", "nvidia"]).default("groq")
   ),
   GROQ_API_KEY: optionalNonEmpty(),
-  GROQ_MODEL: defaultNonEmpty("llama-3.3-70b-versatile"),
-  OPENAI_API_KEY: optionalNonEmpty(),
-  OPENAI_MODEL: defaultNonEmpty("gpt-4o-mini"),
+  GROQ_DEFAULT_MODEL: optionalNonEmpty(),
   NVIDIA_API_KEY: optionalNonEmpty(),
   NVIDIA_BASE_URL: defaultUrl("https://integrate.api.nvidia.com/v1"),
-  NVIDIA_MODEL: defaultNonEmpty("meta/llama-3.3-70b-instruct"),
+  NVIDIA_DEFAULT_MODEL: optionalNonEmpty(),
+  PROVIDER_CONCURRENCY_LIMIT: defaultInt(2, 1, 20),
   EMBEDDING_PROVIDER: z.preprocess(
     emptyToUndefined,
     z.enum(["nvidia", "openai"]).optional()
@@ -94,7 +90,7 @@ export function getEnv(): Env {
   if (typeof window !== "undefined") {
     throw new Error("getEnv() must only be called on the server");
   }
-  if (cachedEnv) {
+  if (cachedEnv && process.env.NODE_ENV !== "test") {
     return cachedEnv;
   }
 

@@ -229,6 +229,15 @@ export function ChatPanel({
   const [pendingApproval, setPendingApproval] =
     useState<PendingApprovalState | null>(null);
   const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null);
+  const [chatErrorNotice, setChatErrorNotice] = useState<{
+    message: string;
+    retryable: boolean;
+    retryOpts?: {
+      message?: string;
+      conversationId?: string;
+      resume?: { threadId: string; approved: boolean };
+    };
+  } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -298,6 +307,7 @@ export function ChatPanel({
     setActiveNodeLabel(null);
     setPendingApproval(null);
     setRateLimitNotice(null);
+    setChatErrorNotice(null);
     setRunVisualState({
       isRunActive: true,
       activeNodeId: null,
@@ -340,6 +350,11 @@ export function ChatPanel({
             });
           } else if (event.type === "error") {
             sawError = true;
+            setChatErrorNotice({
+              message: event.error,
+              retryable: Boolean(event.retryable),
+              retryOpts: opts,
+            });
             toast.add({
               title: "Run failed",
               description: event.error,
@@ -360,12 +375,18 @@ export function ChatPanel({
           type: "warning",
         });
       } else {
+        const msg =
+          error instanceof Error
+            ? error.message
+            : "Could not stream response.";
+        const retryable =
+          error instanceof RunHttpError
+            ? error.status >= 500 || error.status === 429
+            : true;
+        setChatErrorNotice({ message: msg, retryable, retryOpts: opts });
         toast.add({
           title: "Chat error",
-          description:
-            error instanceof Error
-              ? error.message
-              : "Could not stream response.",
+          description: msg,
           type: "error",
         });
       }
@@ -435,7 +456,11 @@ export function ChatPanel({
             }}
           >
             <SelectTrigger size="sm" className="w-full max-w-56 text-xs">
-              <SelectValue placeholder="New conversation" />
+              <SelectValue placeholder="New conversation">
+                {activeConversation
+                  ? activeConversation.title || "New conversation"
+                  : "New conversation"}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {conversations.map((c) => (
@@ -657,6 +682,42 @@ export function ChatPanel({
                   </span>
                   <span>{rateLimitNotice}</span>
                 </div>
+              </div>
+            )}
+
+            {chatErrorNotice && (
+              <div
+                role="alert"
+                className="flex items-start justify-between gap-3 rounded-card border-2 border-outline bg-destructive/20 p-3 text-xs font-medium text-foreground shadow-hard-sm"
+              >
+                <div className="flex min-w-0 items-start gap-2">
+                  <AppIcon
+                    icon={AlertCircleIcon}
+                    className="mt-0.5 size-4 shrink-0 text-destructive"
+                  />
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-heading font-extrabold">
+                      Could not complete request
+                    </p>
+                    <p className="break-words">{chatErrorNotice.message}</p>
+                  </div>
+                </div>
+                {chatErrorNotice.retryable && chatErrorNotice.retryOpts && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={isStreaming}
+                    onClick={() => {
+                      const last = chatErrorNotice.retryOpts;
+                      if (last) void executeStream(last);
+                    }}
+                    className="shrink-0"
+                  >
+                    <AppIcon icon={RefreshIcon} className="size-3" />
+                    Retry
+                  </Button>
+                )}
               </div>
             )}
           </MessageGroup>

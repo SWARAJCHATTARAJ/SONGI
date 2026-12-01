@@ -167,7 +167,7 @@ export const templates: AgentTemplate[] = [
             instructions:
               "You are a thorough researcher. Gather verified facts, statistics, and source URLs for the topic. Output structured research notes.",
             provider: "groq",
-            modelId: "llama-3.3-70b-versatile",
+            modelId: "default",
             tools: [
               { toolId: "web_search", config: {} },
               { toolId: "read_webpage", config: {} },
@@ -186,7 +186,8 @@ export const templates: AgentTemplate[] = [
             instructions:
               "You are a crisp writer. Turn the researcher's notes into a clear, engaging article or brief with headings.",
             provider: "groq",
-            modelId: "llama-3.3-70b-versatile",
+            modelId: "default",
+            preferSmallModel: true,
             tools: [],
             memoryEnabled: false,
             maxToolCalls: 3,
@@ -202,7 +203,8 @@ export const templates: AgentTemplate[] = [
             instructions:
               "You are a careful editor. Review the draft for clarity, accuracy, and conciseness, then output the final polished version.",
             provider: "groq",
-            modelId: "llama-3.3-70b-versatile",
+            modelId: "default",
+            preferSmallModel: true,
             tools: [],
             memoryEnabled: false,
             maxToolCalls: 3,
@@ -256,7 +258,7 @@ export const templates: AgentTemplate[] = [
             label: "Triage Router",
             mode: "rule",
             provider: "groq",
-            modelId: "llama-3.3-70b-versatile",
+            modelId: "default",
             instructions: "Route to billing, technical, or default general help.",
             routes: [
               {
@@ -282,7 +284,8 @@ export const templates: AgentTemplate[] = [
             instructions:
               "You are a warm billing specialist. Help with invoices, refunds, and plan questions clearly.",
             provider: "groq",
-            modelId: "llama-3.3-70b-versatile",
+            modelId: "default",
+            preferSmallModel: true,
             tools: [{ toolId: "calculator", config: {} }],
             memoryEnabled: false,
             maxToolCalls: 3,
@@ -298,7 +301,7 @@ export const templates: AgentTemplate[] = [
             instructions:
               "You are a technical support engineer. Troubleshoot errors, APIs, and bugs step by step.",
             provider: "groq",
-            modelId: "llama-3.3-70b-versatile",
+            modelId: "default",
             tools: [{ toolId: "read_webpage", config: {} }],
             memoryEnabled: false,
             maxToolCalls: 3,
@@ -314,7 +317,8 @@ export const templates: AgentTemplate[] = [
             instructions:
               "You are a helpful general support agent. Answer general questions concisely and warmly.",
             provider: "groq",
-            modelId: "llama-3.3-70b-versatile",
+            modelId: "default",
+            preferSmallModel: true,
             tools: [],
             memoryEnabled: false,
             maxToolCalls: 3,

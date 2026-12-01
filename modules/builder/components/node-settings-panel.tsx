@@ -851,6 +851,7 @@ export function NodeSettingsPanel() {
         <ModelSelector
           provider={data.provider}
           modelId={data.modelId}
+          credentialId={data.credentialId}
           hasTools={data.tools.length > 0}
           onChange={update}
         />
@@ -866,7 +867,18 @@ export function NodeSettingsPanel() {
             }}
           >
             <SelectTrigger size="sm" className="w-full text-xs">
-              <SelectValue />
+              <SelectValue>
+                {data.credentialId
+                  ? (() => {
+                      const matched = apiKeyCredentials.find(
+                        (c) => c.id === data.credentialId
+                      );
+                      return matched
+                        ? `${matched.name} (${matched.maskedHint})`
+                        : "Saved credential";
+                    })()
+                  : "Server environment (default)"}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__env__">Server environment (default)</SelectItem>

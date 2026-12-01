@@ -1,5 +1,8 @@
 import type { Agent, Conversation, Message } from "@/lib/generated/prisma/client";
-import { ensureCanvasState } from "@/modules/workflows/lib/migrate-v1";
+import {
+  ensureCanvasState,
+  sanitizeLegacyDefinition,
+} from "@/modules/workflows/lib/migrate-v1";
 import {
   agentDefinitionSchema,
   messageMetadataSchema,
@@ -53,7 +56,9 @@ export function parseAgentRecord(row: Agent): AgentDto {
   const starterPrompts = starterPromptsSchema.parse(
     Array.isArray(row.starterPrompts) ? row.starterPrompts : []
   );
-  const parsedDef = agentDefinitionSchema.safeParse(row.draftDefinition);
+  const parsedDef = agentDefinitionSchema.safeParse(
+    sanitizeLegacyDefinition(row.draftDefinition)
+  );
   const draftDefinition = parsedDef.success
     ? parsedDef.data
     : agentDefinitionSchema.parse({});

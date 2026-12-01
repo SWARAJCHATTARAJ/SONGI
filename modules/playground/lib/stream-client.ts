@@ -44,7 +44,13 @@ export type AgentStreamEvent =
       toolEvents: ToolEvent[];
       nodeSegments: MessageNodeSegment[];
     }
-  | { type: "error"; error: string };
+  | {
+      type: "error";
+      error: string;
+      code?: string;
+      retryable?: boolean;
+      retryAfterSeconds?: number;
+    };
 
 export async function streamAgentRun(params: {
   agentId: string;
