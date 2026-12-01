@@ -10,6 +10,9 @@ const emptyToUndefined = (value: unknown): unknown => {
 const optionalNonEmpty = () =>
   z.preprocess(emptyToUndefined, z.string().trim().min(1).optional());
 
+const optionalUrl = () =>
+  z.preprocess(emptyToUndefined, z.string().trim().url().optional());
+
 const defaultUrl = (fallback: string) =>
   z.preprocess(emptyToUndefined, z.string().trim().url().default(fallback));
 
@@ -54,6 +57,10 @@ const envSchema = z.object({
     .trim()
     .min(1, "GITHUB_CLIENT_SECRET is required"),
   TAVILY_API_KEY: optionalNonEmpty(),
+  ARIA_API_URL: optionalUrl(),
+  ARIA_API_KEY: optionalNonEmpty(),
+  PROSNO_API_URL: optionalUrl(),
+  PROSNO_API_KEY: optionalNonEmpty(),
   LLM_PROVIDER: z.preprocess(
     emptyToUndefined,
     z.enum(["groq", "nvidia"]).default("groq")

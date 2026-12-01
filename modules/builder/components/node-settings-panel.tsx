@@ -45,6 +45,8 @@ const DEFAULT_TOOL_MAPPING: Record<string, Record<string, string>> = {
   web_search: { query: "{{input}}" },
   read_webpage: { url: "{{input}}" },
   calculator: { expression: "{{input}}" },
+  aria_research: { query: "{{input}}" },
+  prosno_code_search: { repo: "owner/repo", query: "{{input}}" },
   github_read_file: { path: "{{input}}" },
   github_search_code: { query: "{{input}}" },
   github_get_pr: { prNumber: "{{input}}" },

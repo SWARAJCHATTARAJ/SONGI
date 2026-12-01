@@ -6,6 +6,7 @@ export type ToolCatalogItem = {
   description: string;
   category: ToolCategory;
   requiresGithubConfig?: boolean;
+  requiresEnvHint?: string;
 };
 
 export const TOOLS_CATALOG: ToolCatalogItem[] = [
@@ -38,6 +39,20 @@ export const TOOLS_CATALOG: ToolCatalogItem[] = [
     name: "Search Knowledge",
     description: "Search your uploaded Knowledge Base documents (RAG).",
     category: "search",
+  },
+  {
+    id: "aria_research",
+    name: "ARIA Research",
+    description: "Run structured research with cited sources via ARIA.",
+    category: "search",
+    requiresEnvHint: "Set ARIA_API_URL and ARIA_API_KEY in .env to enable.",
+  },
+  {
+    id: "prosno_code_search",
+    name: "Prosno Code Search",
+    description: "Search and explain code across repositories via Prosno.",
+    category: "search",
+    requiresEnvHint: "Set PROSNO_API_URL and PROSNO_API_KEY in .env to enable.",
   },
   {
     id: "github_read_file",

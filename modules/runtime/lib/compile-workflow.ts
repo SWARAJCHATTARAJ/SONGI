@@ -919,7 +919,7 @@ export function compileWorkflowGraph(
                 signal: nodeSignal,
               });
               const outputStr = formatToolResult(rawResult);
-              const isToolErr = /^(Tool error:|Calculator error:|Read webpage error:|Custom HTTP error|Web search error:|Weather error:)/i.test(
+              const isToolErr = /^(Tool error:|Calculator error:|Read webpage error:|Custom HTTP error|Web search error:|Weather error:|ARIA error:|Prosno error:)/i.test(
                 outputStr.trim()
               );
 

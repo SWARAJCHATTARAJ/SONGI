@@ -16,6 +16,8 @@ export const TOOL_ICON_MAP: Record<string, IconSvgElement> = {
   web_search: Search01Icon,
   read_webpage: Globe02Icon,
   search_knowledge: BookOpen01Icon,
+  aria_research: Search01Icon,
+  prosno_code_search: CodeIcon,
   weather: CloudIcon,
   calculator: CalculatorIcon,
   github_read_file: CodeIcon,

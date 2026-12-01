@@ -5,6 +5,7 @@ import { tool } from "@langchain/core/tools";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
+import { getEnv } from "@/lib/env";
 import type { ActionResult } from "@/modules/agents/actions";
 import { resolveLlmApiKeyFromCredential } from "@/modules/credentials/lib/resolve";
 import {
@@ -44,6 +45,39 @@ async function getSessionUserId(): Promise<string | null> {
     headers: await headers(),
   });
   return session?.user?.id ?? null;
+}
+
+export type ToolAvailabilityMap = {
+  aria_research: boolean;
+  prosno_code_search: boolean;
+};
+
+export async function getToolAvailabilityAction(): Promise<
+  ActionResult<ToolAvailabilityMap>
+> {
+  try {
+    const userId = await getSessionUserId();
+    if (!userId) {
+      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
+    }
+    const env = getEnv();
+    return {
+      ok: true,
+      data: {
+        aria_research: Boolean(env.ARIA_API_URL && env.ARIA_API_KEY),
+        prosno_code_search: Boolean(env.PROSNO_API_URL && env.PROSNO_API_KEY),
+      },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Failed to check tool availability.",
+      code: "INTERNAL",
+    };
+  }
 }
 
 export async function listModelsAction(

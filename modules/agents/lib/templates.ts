@@ -132,6 +132,40 @@ export const templates: AgentTemplate[] = [
     },
   },
   {
+    id: "aria-research",
+    name: "Research assistant (ARIA)",
+    description: "Deep research and cited answers powered by ARIA.",
+    icon: "face",
+    welcomeMessage: "Ask a research question and I'll investigate with ARIA.",
+    starterPrompts: [
+      "Compare pgvector HNSW vs IVFFlat trade-offs",
+      "Summarize recent standards for agent tool calling",
+    ],
+    definition: {
+      ...defaultDefinition(),
+      instructions:
+        "You are a research assistant powered by ARIA. Use the aria_research tool to investigate topics, report confidence when provided, and cite source URLs clearly.",
+      tools: [{ toolId: "aria_research", config: {} }],
+    },
+  },
+  {
+    id: "prosno-code-explainer",
+    name: "Code explainer (Prosno)",
+    description: "Search and explain repository code using Prosno.",
+    icon: "face",
+    welcomeMessage: "Point me to a repo and question, and I'll trace the code.",
+    starterPrompts: [
+      "Explain how authentication works in owner/repo",
+      "Find where rate limiting is enforced in owner/repo",
+    ],
+    definition: {
+      ...defaultDefinition(),
+      instructions:
+        "You are a code explainer assistant powered by Prosno. Use prosno_code_search to locate relevant files and line ranges, then explain how the implementation works clearly.",
+      tools: [{ toolId: "prosno_code_search", config: {} }],
+    },
+  },
+  {
     id: "research-and-write",
     name: "Research and write",
     description: "Three agents in sequence: researcher, writer, and reviewer.",

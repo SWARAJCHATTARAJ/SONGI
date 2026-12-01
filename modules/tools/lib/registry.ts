@@ -2,8 +2,10 @@ import type { StructuredToolInterface } from "@langchain/core/tools";
 import { parseCustomToolConfig } from "@/modules/builder/lib/custom-tool";
 import type { AgentToolRef, GithubConfig } from "@/modules/workflows/lib/schema";
 import { createGithubTools } from "@/modules/tools/github";
+import { createAriaResearchTool } from "./aria-research";
 import { createCalculatorTool } from "./calculator";
 import { createCustomHttpTool } from "./custom-http";
+import { createProsnoCodeSearchTool } from "./prosno-code-search";
 import { createReadWebpageTool } from "./read-webpage";
 import { createSearchKnowledgeTool } from "./search-knowledge";
 import { createWeatherTool } from "./weather";
@@ -42,6 +44,12 @@ export function buildToolsForAgent(
         break;
       case "calculator":
         tools.push(createCalculatorTool());
+        break;
+      case "aria_research":
+        tools.push(createAriaResearchTool());
+        break;
+      case "prosno_code_search":
+        tools.push(createProsnoCodeSearchTool());
         break;
       case "search_knowledge": {
         const kbId =

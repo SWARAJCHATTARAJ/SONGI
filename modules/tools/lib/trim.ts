@@ -214,11 +214,12 @@ export async function safeFetchWithRedirects(
     const nextTarget = new URL(location, currentUrl).toString();
     const nextUrl = await assertSafeExternalUrlWithDns(nextTarget, dnsLookup);
 
-    // Drop auth/cookie headers if redirecting across origins
+    // Drop auth/cookie/api-key headers if redirecting across origins
     const nextHeaders = new Headers(currentInit.headers);
     if (nextUrl.origin !== currentUrl.origin) {
       nextHeaders.delete("authorization");
       nextHeaders.delete("cookie");
+      nextHeaders.delete("x-api-key");
     }
 
     const nextMethod =
