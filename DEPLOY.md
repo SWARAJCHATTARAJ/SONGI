@@ -54,16 +54,15 @@ In **Vercel -> Project Settings -> Environment Variables**, add the following sc
 | `BETTER_AUTH_URL` | `https://your-domain.com` (exact HTTPS origin, no trailing slash) |
 | `GITHUB_CLIENT_ID` | Production GitHub OAuth app Client ID |
 | `GITHUB_CLIENT_SECRET` | Production GitHub OAuth app Client Secret |
-| `LLM_PROVIDER` | `groq` (or `nvidia` / `openai`) |
+| `LLM_PROVIDER` | `groq` (or `nvidia`) |
 | `GROQ_API_KEY` | Your Groq API key |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` (optional override) |
+| `GROQ_DEFAULT_MODEL` | Optional default Groq model (otherwise first model returned by Groq) |
 | `NVIDIA_API_KEY` | Your NVIDIA NIM API key |
 | `NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` |
-| `NVIDIA_MODEL` | `meta/llama-3.3-70b-instruct` (optional override) |
-| `OPENAI_API_KEY` | Optional if using OpenAI chat or embeddings |
-| `EMBEDDING_PROVIDER` | `nvidia` or `openai` (for pgvector Knowledge RAG) |
-| `EMBEDDING_MODEL` | `nvidia/nv-embedqa-e5-v5` or `text-embedding-3-small` |
-| `EMBEDDING_DIMENSIONS` | `1024` (matches `vector(1024)` migration column) |
+| `NVIDIA_DEFAULT_MODEL` | Optional default NVIDIA NIM model |
+| `PROVIDER_CONCURRENCY_LIMIT` | `2` (per-provider concurrent requests limit) |
+| `EMBEDDINGS_MODEL` | NVIDIA NIM embedding model id (e.g. `nvidia/nv-embedqa-e5-v5`) |
+| `EMBEDDINGS_DIMENSIONS` | `1024` (must match `vector(1024)` migration column) |
 | `UPLOAD_MAX_BYTES` | `5242880` (5 MB upload cap per document) |
 | `CREDENTIALS_KEY` | Base64-encoded 32-byte AES-256-GCM master key (`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`) |
 | `CRON_SECRET` | Bearer secret used by Vercel Cron (`openssl rand -base64 32`) |

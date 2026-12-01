@@ -8,7 +8,10 @@ import {
   extractDocumentText,
   getAllowedFileExtension,
 } from "@/modules/knowledge/lib/chunker";
-import { embedTexts } from "@/modules/knowledge/lib/embeddings";
+import {
+  embedTexts,
+  getEmbeddingsConfigStatus,
+} from "@/modules/knowledge/lib/embeddings";
 import { ingestDocumentChunks } from "@/modules/knowledge/lib/search";
 import { consumeRateLimit } from "@/modules/runtime/lib/rate-limit";
 
@@ -42,6 +45,17 @@ export async function POST(
       return Response.json(
         { error: "Knowledge base not found" },
         { status: 404 }
+      );
+    }
+
+    const embedStatus = getEmbeddingsConfigStatus();
+    if (!embedStatus.configured) {
+      const detail = embedStatus.dimensionMismatch
+        ? `Configured EMBEDDINGS_DIMENSIONS (${embedStatus.dimensions}) does not match database vector(${embedStatus.columnDimensions}).`
+        : `Missing required environment configuration: ${embedStatus.missing.join(", ")}.`;
+      return Response.json(
+        { error: `Knowledge embeddings are not configured. ${detail}` },
+        { status: 503 }
       );
     }
 

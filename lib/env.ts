@@ -64,12 +64,8 @@ const envSchema = z.object({
   NVIDIA_BASE_URL: defaultUrl("https://integrate.api.nvidia.com/v1"),
   NVIDIA_DEFAULT_MODEL: optionalNonEmpty(),
   PROVIDER_CONCURRENCY_LIMIT: defaultInt(2, 1, 20),
-  EMBEDDING_PROVIDER: z.preprocess(
-    emptyToUndefined,
-    z.enum(["nvidia", "openai"]).optional()
-  ),
-  EMBEDDING_MODEL: optionalNonEmpty(),
-  EMBEDDING_DIMENSIONS: defaultInt(1024, 128, 3072),
+  EMBEDDINGS_MODEL: optionalNonEmpty(),
+  EMBEDDINGS_DIMENSIONS: defaultInt(1024, 128, 3072),
   UPLOAD_MAX_BYTES: defaultInt(5 * 1024 * 1024, 1024, 25 * 1024 * 1024),
   CREDENTIALS_KEY: base64Key32(),
   CRON_SECRET: optionalNonEmpty(),

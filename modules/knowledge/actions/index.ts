@@ -6,6 +6,10 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import type { ActionResult } from "@/modules/agents/actions";
+import {
+  getEmbeddingsConfigStatus,
+  type EmbeddingsConfigStatus,
+} from "@/modules/knowledge/lib/embeddings";
 
 async function getSessionUserId(): Promise<string | null> {
   const session = await auth.api.getSession({
@@ -39,6 +43,27 @@ const createKbSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
   description: z.string().trim().max(300).default(""),
 });
+
+export async function getKnowledgeConfigStatusAction(): Promise<
+  ActionResult<EmbeddingsConfigStatus>
+> {
+  try {
+    const userId = await getSessionUserId();
+    if (!userId) {
+      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
+    }
+    return { ok: true, data: getEmbeddingsConfigStatus() };
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Could not read embeddings configuration.",
+      code: "INTERNAL",
+    };
+  }
+}
 
 export async function listKnowledgeBasesAction(): Promise<
   ActionResult<KnowledgeBaseDto[]>

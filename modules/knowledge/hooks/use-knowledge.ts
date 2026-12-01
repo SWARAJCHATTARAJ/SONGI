@@ -5,12 +5,25 @@ import {
   createKnowledgeBaseAction,
   deleteKbDocumentAction,
   deleteKnowledgeBaseAction,
+  getKnowledgeConfigStatusAction,
   listKnowledgeBasesAction,
 } from "@/modules/knowledge/actions";
 
 export const knowledgeQueryKeys = {
   all: ["knowledge-bases"] as const,
+  config: ["knowledge-config-status"] as const,
 };
+
+export function useKnowledgeConfigStatus() {
+  return useQuery({
+    queryKey: knowledgeQueryKeys.config,
+    queryFn: async () => {
+      const res = await getKnowledgeConfigStatusAction();
+      if (!res.ok) throw new Error(res.error);
+      return res.data;
+    },
+  });
+}
 
 export function useKnowledgeBases() {
   return useQuery({

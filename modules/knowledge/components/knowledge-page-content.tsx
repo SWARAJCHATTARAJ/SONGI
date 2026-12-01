@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Add01Icon,
+  AlertCircleIcon,
   BookOpen01Icon,
   Delete02Icon,
   Upload01Icon,
@@ -23,20 +24,25 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import {
   knowledgeQueryKeys,
   useCreateKnowledgeBase,
   useDeleteKbDocument,
   useDeleteKnowledgeBase,
   useKnowledgeBases,
+  useKnowledgeConfigStatus,
 } from "@/modules/knowledge/hooks/use-knowledge";
 
 export function KnowledgePageContent() {
   const qc = useQueryClient();
   const kbQuery = useKnowledgeBases();
+  const configQuery = useKnowledgeConfigStatus();
   const createKb = useCreateKnowledgeBase();
   const deleteKb = useDeleteKnowledgeBase();
   const deleteDoc = useDeleteKbDocument();
+
+  const canUpload = Boolean(configQuery.data?.configured);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
@@ -112,6 +118,47 @@ export function KnowledgePageContent() {
         </Button>
       </div>
 
+      {configQuery.data && !configQuery.data.configured && (
+        <div
+          role="alert"
+          className="mb-6 flex items-start gap-3 rounded-card border-[3px] border-outline bg-lemon p-4 text-xs font-medium text-ink-dark shadow-hard-sm"
+        >
+          <AppIcon icon={AlertCircleIcon} className="mt-0.5 size-5 shrink-0" />
+          <div className="space-y-1">
+            <p className="font-heading text-sm font-extrabold">
+              Knowledge embeddings setup required
+            </p>
+            {configQuery.data.dimensionMismatch ? (
+              <p>
+                Configured{" "}
+                <code className="font-mono font-bold">
+                  EMBEDDINGS_DIMENSIONS={configQuery.data.dimensions}
+                </code>{" "}
+                differs from the database{" "}
+                <code className="font-mono font-bold">
+                  vector({configQuery.data.columnDimensions})
+                </code>{" "}
+                column. Align the dimension or migrate the pgvector column
+                before uploading.
+              </p>
+            ) : (
+              <p>
+                Document uploads are disabled until NVIDIA NIM embeddings are
+                configured in <code className="font-mono font-bold">.env</code>:{" "}
+                <code className="font-mono font-bold">
+                  {configQuery.data.missing.join(", ")}
+                </code>{" "}
+                (and optional{" "}
+                <code className="font-mono font-bold">
+                  EMBEDDINGS_DIMENSIONS={configQuery.data.columnDimensions}
+                </code>
+                ).
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {kbQuery.isLoading ? (
         <div className="flex items-center justify-center py-16">
           <Spinner className="size-6" />
@@ -160,7 +207,19 @@ export function KnowledgePageContent() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-control border-2 border-outline bg-lemon px-3 text-xs font-extrabold text-ink-dark shadow-hard-sm transition-transform hover:bg-lemon/90 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none">
+                      <label
+                        className={cn(
+                          "inline-flex h-8 items-center gap-1.5 rounded-control border-2 border-outline bg-lemon px-3 text-xs font-extrabold text-ink-dark shadow-hard-sm transition-transform",
+                          canUpload && !isUploading
+                            ? "cursor-pointer hover:bg-lemon/90 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+                            : "cursor-not-allowed opacity-50"
+                        )}
+                        title={
+                          canUpload
+                            ? "Upload .txt, .md, or .pdf"
+                            : "Configure EMBEDDINGS_MODEL and NVIDIA_API_KEY in .env to enable uploads"
+                        }
+                      >
                         {isUploading ? (
                           <Spinner className="size-3.5" />
                         ) : (
@@ -170,7 +229,7 @@ export function KnowledgePageContent() {
                         <input
                           type="file"
                           accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf"
-                          disabled={isUploading}
+                          disabled={isUploading || !canUpload}
                           className="sr-only"
                           onChange={(e) => {
                             const f = e.target.files?.[0] ?? null;
