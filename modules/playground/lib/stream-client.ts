@@ -4,6 +4,18 @@ import type {
   ToolEvent,
 } from "@/modules/workflows/lib/schema";
 
+export class RunHttpError extends Error {
+  status: number;
+  retryAfterSeconds?: number;
+
+  constructor(message: string, status: number, retryAfterSeconds?: number) {
+    super(message);
+    this.name = "RunHttpError";
+    this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 export type AgentStreamEvent =
   | { type: "meta"; conversationId: string }
   | {
@@ -61,13 +73,20 @@ export async function streamAgentRun(params: {
 
   if (!response.ok) {
     let errorMessage = `Request failed (${response.status})`;
+    let retryAfterSeconds: number | undefined;
     try {
-      const json = (await response.json()) as { error?: string };
+      const json = (await response.json()) as {
+        error?: string;
+        retryAfterSeconds?: number;
+      };
       if (json.error) errorMessage = json.error;
+      if (typeof json.retryAfterSeconds === "number") {
+        retryAfterSeconds = json.retryAfterSeconds;
+      }
     } catch {
       // ignore non-JSON error body
     }
-    throw new Error(errorMessage);
+    throw new RunHttpError(errorMessage, response.status, retryAfterSeconds);
   }
 
   if (!response.body) {

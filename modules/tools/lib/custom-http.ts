@@ -1,7 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import type { CustomToolConfig } from "@/modules/workflows/lib/schema";
-import { assertSafeExternalUrl, fetchWithTimeout, trimToolOutput } from "./trim";
+import { safeFetchWithRedirects, trimToolOutput } from "./trim";
 
 const customHttpInputSchema = z.object({
   queryParams: z.record(z.string(), z.string()).optional(),
@@ -12,14 +12,14 @@ export function createCustomHttpTool(config: CustomToolConfig) {
   return tool(
     async ({ queryParams, body }) => {
       try {
-        const targetUrl = assertSafeExternalUrl(config.url);
+        const targetUrl = new URL(config.url);
         if (queryParams) {
           for (const [k, v] of Object.entries(queryParams)) {
             targetUrl.searchParams.set(k, v);
           }
         }
 
-        const res = await fetchWithTimeout(
+        const { response: res } = await safeFetchWithRedirects(
           targetUrl.toString(),
           {
             method: config.method,

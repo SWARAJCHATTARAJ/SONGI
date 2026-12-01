@@ -4,6 +4,7 @@ import {
   type BaseMessage,
 } from "@langchain/core/messages";
 import { Command, type BaseCheckpointSaver } from "@langchain/langgraph";
+import { getEnv } from "@/lib/env";
 import type {
   CanvasState,
   MessageNodeSegment,
@@ -74,8 +75,10 @@ export async function runAgentWorkflow(params: {
   emit?: StreamEmitter;
   checkpointer?: BaseCheckpointSaver;
   maxNodeExecutions?: number;
+  maxTokens?: number;
   maxWallTimeMs?: number;
 }): Promise<RunWorkflowResult> {
+  const env = getEnv();
   const {
     canvas,
     userId,
@@ -85,8 +88,9 @@ export async function runAgentWorkflow(params: {
     resume,
     emit,
     checkpointer,
-    maxNodeExecutions,
-    maxWallTimeMs,
+    maxNodeExecutions = env.RUN_MAX_NODE_EXECUTIONS,
+    maxTokens = env.RUN_MAX_TOKENS,
+    maxWallTimeMs = env.RUN_MAX_WALL_TIME_MS,
   } = params;
 
   const validation = validateCanvasGraph(canvas);
@@ -99,9 +103,7 @@ export async function runAgentWorkflow(params: {
     firstAgent?.type === "agent" ? firstAgent.data.memoryEnabled : false;
   const baseTimeoutMs =
     firstAgent?.type === "agent" ? firstAgent.data.timeoutMs : 60000;
-  const timeoutMs = maxWallTimeMs
-    ? Math.min(maxWallTimeMs, Math.max(baseTimeoutMs, 60000))
-    : baseTimeoutMs;
+  const timeoutMs = Math.min(maxWallTimeMs, Math.max(baseTimeoutMs, 10000));
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -123,6 +125,7 @@ export async function runAgentWorkflow(params: {
       collectedSegments,
       checkpointer: resolvedCheckpointer,
       maxNodeExecutions,
+      maxTokens,
     });
 
     const invokeConfig = {

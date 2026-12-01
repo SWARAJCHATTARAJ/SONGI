@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { parseAgentRecord } from "@/modules/agents/lib/serializers";
 import type { AgentStreamEvent } from "@/modules/playground/lib/stream-client";
+import { checkUserRunRateLimit } from "@/modules/runtime/lib/rate-limit";
 import { runAgentWorkflow } from "@/modules/runtime/lib/run-agent";
 import { validateCanvasGraph } from "@/modules/runtime/lib/validate-graph";
 import {
@@ -12,6 +13,8 @@ import {
   runAgentRequestSchema,
   toolEventsSchema,
 } from "@/modules/workflows/lib/schema";
+
+export const maxDuration = 60;
 
 function formatSse(event: AgentStreamEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
@@ -36,6 +39,29 @@ export async function POST(
 
     const userId = session.user.id;
     const { agentid } = await context.params;
+
+    const rateLimit = await checkUserRunRateLimit(userId);
+    if (!rateLimit.allowed) {
+      const waitMinutes = Math.max(
+        1,
+        Math.ceil(rateLimit.retryAfterSeconds / 60)
+      );
+      return NextResponse.json(
+        {
+          error: `Rate limit reached (${rateLimit.limit} runs per window). Try again in about ${waitMinutes} min.`,
+          retryAfterSeconds: rateLimit.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(rateLimit.retryAfterSeconds),
+            "X-RateLimit-Limit": String(rateLimit.limit),
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": rateLimit.resetAt.toISOString(),
+          },
+        }
+      );
+    }
 
     let rawBody: unknown;
     try {

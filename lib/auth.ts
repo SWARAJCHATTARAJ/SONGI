@@ -16,7 +16,7 @@ export const auth = betterAuth({
     github: {
       clientId: env.GITHUB_CLIENT_ID,
       clientSecret: env.GITHUB_CLIENT_SECRET,
-      scope: ["read:user", "user:email", "public_repo"],
+      scope: ["read:user", "user:email"],
     },
   },
   plugins: [nextCookies()],

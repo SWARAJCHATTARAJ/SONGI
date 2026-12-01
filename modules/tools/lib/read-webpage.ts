@@ -1,7 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import * as cheerio from "cheerio";
 import { z } from "zod";
-import { assertSafeExternalUrl, fetchWithTimeout, trimToolOutput } from "./trim";
+import { safeFetchWithRedirects, trimToolOutput } from "./trim";
 
 const readWebpageInputSchema = z.object({
   url: z.string().trim().url("A valid http(s) URL is required"),
@@ -11,9 +11,8 @@ export function createReadWebpageTool() {
   return tool(
     async ({ url }) => {
       try {
-        const safeUrl = assertSafeExternalUrl(url);
-        const res = await fetchWithTimeout(
-          safeUrl.toString(),
+        const { response: res, finalUrl } = await safeFetchWithRedirects(
+          url,
           {
             headers: {
               "User-Agent": "SongiAgentBot/1.0",
@@ -24,13 +23,16 @@ export function createReadWebpageTool() {
         );
 
         if (!res.ok) {
-          return `Read webpage error: HTTP ${res.status} for ${safeUrl.toString()}`;
+          return `Read webpage error: HTTP ${res.status} for ${finalUrl.toString()}`;
         }
 
         const contentType = res.headers.get("content-type") ?? "";
         const raw = await res.text();
 
-        if (contentType.includes("text/plain") || contentType.includes("application/json")) {
+        if (
+          contentType.includes("text/plain") ||
+          contentType.includes("application/json")
+        ) {
           return trimToolOutput(raw);
         }
 
@@ -41,10 +43,12 @@ export function createReadWebpageTool() {
         const bodyText = $("body").text().replace(/\s+/g, " ").trim();
 
         if (!bodyText) {
-          return `No readable text found at ${safeUrl.toString()}.`;
+          return `No readable text found at ${finalUrl.toString()}.`;
         }
 
-        const header = title ? `Title: ${title}\nURL: ${safeUrl.toString()}\n\n` : "";
+        const header = title
+          ? `Title: ${title}\nURL: ${finalUrl.toString()}\n\n`
+          : "";
         return trimToolOutput(`${header}${bodyText}`);
       } catch (error) {
         const message =
@@ -54,7 +58,8 @@ export function createReadWebpageTool() {
     },
     {
       name: "read_webpage",
-      description: "Fetch and extract readable text content from a public webpage URL.",
+      description:
+        "Fetch and extract readable text content from a public webpage URL.",
       schema: readWebpageInputSchema,
     }
   );

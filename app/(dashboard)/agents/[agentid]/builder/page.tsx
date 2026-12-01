@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import { Spinner } from "@/components/ui/spinner";
 import { BuilderPageContent } from "@/modules/agents/components/builder-page-content";
+import BuilderLoading from "./loading";
 
 async function BuilderLoader({
   params,
@@ -17,13 +17,7 @@ export default function AgentBuilderPage({
   params: Promise<{ agentid: string }>;
 }) {
   return (
-    <Suspense
-      fallback={
-        <div className="flex h-[calc(100vh-3.5rem)] items-center justify-center">
-          <Spinner className="size-6" />
-        </div>
-      }
-    >
+    <Suspense fallback={<BuilderLoading />}>
       <BuilderLoader params={params} />
     </Suspense>
   );

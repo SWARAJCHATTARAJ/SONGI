@@ -44,7 +44,10 @@ import {
 import { agentQueryKeys } from "@/modules/agents/lib/query-keys";
 import type { AgentDto, MessageDto } from "@/modules/agents/lib/serializers";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
-import { streamAgentRun } from "@/modules/playground/lib/stream-client";
+import {
+  RunHttpError,
+  streamAgentRun,
+} from "@/modules/playground/lib/stream-client";
 import type {
   MessageNodeSegment,
   ToolEvent,
@@ -222,6 +225,7 @@ export function ChatPanel({
   const [activeNodeLabel, setActiveNodeLabel] = useState<string | null>(null);
   const [pendingApproval, setPendingApproval] =
     useState<PendingApprovalState | null>(null);
+  const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -290,6 +294,7 @@ export function ChatPanel({
     setStreamingTools([]);
     setActiveNodeLabel(null);
     setPendingApproval(null);
+    setRateLimitNotice(null);
     setRunVisualState({
       isRunActive: true,
       activeNodeId: null,
@@ -344,12 +349,23 @@ export function ChatPanel({
       });
     } catch (error) {
       sawError = true;
-      toast.add({
-        title: "Chat error",
-        description:
-          error instanceof Error ? error.message : "Could not stream response.",
-        type: "error",
-      });
+      if (error instanceof RunHttpError && error.status === 429) {
+        setRateLimitNotice(error.message);
+        toast.add({
+          title: "Slow down a moment",
+          description: error.message,
+          type: "warning",
+        });
+      } else {
+        toast.add({
+          title: "Chat error",
+          description:
+            error instanceof Error
+              ? error.message
+              : "Could not stream response.",
+          type: "error",
+        });
+      }
     } finally {
       setIsStreaming(false);
       setPendingUserMessage(null);
@@ -599,6 +615,24 @@ export function ChatPanel({
                   >
                     Reject
                   </Button>
+                </div>
+              </div>
+            )}
+
+            {rateLimitNotice && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-card border-2 border-outline bg-tangerine p-3 text-xs font-medium text-ink-dark shadow-hard-sm"
+              >
+                <AppIcon
+                  icon={AlertCircleIcon}
+                  className="mt-0.5 size-4 shrink-0"
+                />
+                <div className="flex flex-1 flex-col gap-1">
+                  <span className="font-heading font-extrabold">
+                    Run limit reached
+                  </span>
+                  <span>{rateLimitNotice}</span>
                 </div>
               </div>
             )}

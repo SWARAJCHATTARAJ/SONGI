@@ -7,6 +7,7 @@ import {
 } from "@langchain/core/messages";
 import type { StructuredToolInterface } from "@langchain/core/tools";
 import { buildToolsForAgent } from "@/modules/tools/lib/registry";
+import { trimToolOutput } from "@/modules/tools/lib/trim";
 import type {
   AgentNodeData,
   CanvasNodeType,
@@ -28,6 +29,31 @@ export type StreamEmitter = (
     | { type: "tool_start"; event: ToolEvent }
     | { type: "tool_end"; event: ToolEvent }
 ) => void;
+
+export type TokenTracker = {
+  usedTokens: number;
+  maxTokens?: number;
+};
+
+export function addTokensAndCheckCap(
+  tracker: TokenTracker | undefined,
+  deltaTokens: number
+): void {
+  if (!tracker) return;
+  tracker.usedTokens += Math.max(0, deltaTokens);
+  if (
+    tracker.maxTokens !== undefined &&
+    tracker.usedTokens > tracker.maxTokens
+  ) {
+    throw new Error(
+      `Workflow stopped after reaching the per-run cap of ${tracker.maxTokens} tokens.`
+    );
+  }
+}
+
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
 
 export function extractTextContent(content: unknown): string {
   if (typeof content === "string") {
@@ -55,11 +81,11 @@ export function extractTextContent(content: unknown): string {
 }
 
 export function formatToolResult(raw: unknown): string {
-  if (typeof raw === "string") return raw;
+  if (typeof raw === "string") return trimToolOutput(raw);
   try {
-    return JSON.stringify(raw);
+    return trimToolOutput(JSON.stringify(raw));
   } catch {
-    return String(raw);
+    return trimToolOutput(String(raw));
   }
 }
 
@@ -73,6 +99,7 @@ export async function runAgentNode(params: {
   collectedToolEvents: ToolEvent[];
   collectedSegments?: MessageNodeSegment[];
   modelFactory?: typeof createChatModel;
+  tokenTracker?: TokenTracker;
 }): Promise<{ aiMessage: AIMessage; text: string }> {
   const {
     nodeId,
@@ -84,6 +111,7 @@ export async function runAgentNode(params: {
     collectedToolEvents,
     collectedSegments,
     modelFactory = createChatModel,
+    tokenTracker,
   } = params;
 
   emit?.({
@@ -121,6 +149,12 @@ export async function runAgentNode(params: {
       throw new Error("Agent execution timed out.");
     }
 
+    const inputTokenEstimate = workingMessages.reduce(
+      (sum, m) => sum + estimateTokens(extractTextContent(m.content)),
+      0
+    );
+    addTokensAndCheckCap(tokenTracker, inputTokenEstimate);
+
     const stream = await runnable.stream(workingMessages, { signal });
     let assembled: AIMessageChunk | null = null;
     let turnText = "";
@@ -134,6 +168,7 @@ export async function runAgentNode(params: {
       const delta = extractTextContent(chunk.content);
       if (delta) {
         turnText += delta;
+        addTokensAndCheckCap(tokenTracker, Math.max(1, estimateTokens(delta)));
         emit?.({
           type: "token",
           nodeId,
@@ -218,15 +253,16 @@ export async function runAgentNode(params: {
           status = "error";
           errorMsg =
             error instanceof Error ? error.message : "Tool execution failed.";
-          outputStr = `Tool error: ${errorMsg}`;
+          outputStr = trimToolOutput(`Tool error: ${errorMsg}`);
         }
       }
 
+      const trimmedForModel = trimToolOutput(outputStr);
       const finishedAt = new Date();
       const completedEvent: ToolEvent = {
         ...runningEvent,
         status,
-        output: outputStr,
+        output: trimmedForModel,
         error: errorMsg,
         finishedAt: finishedAt.toISOString(),
         durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
@@ -238,7 +274,7 @@ export async function runAgentNode(params: {
         new ToolMessage({
           tool_call_id: callId,
           name: call.name,
-          content: outputStr,
+          content: trimmedForModel,
         })
       );
     }

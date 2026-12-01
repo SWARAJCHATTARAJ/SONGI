@@ -24,10 +24,13 @@ import type {
 } from "@/modules/workflows/lib/schema";
 import { createChatModel } from "./llm-factory";
 import {
+  addTokensAndCheckCap,
+  estimateTokens,
   extractTextContent,
   formatToolResult,
   runAgentNode,
   type StreamEmitter,
+  type TokenTracker,
 } from "./run-agent-node";
 import { validateCanvasGraph } from "./validate-graph";
 
@@ -74,6 +77,7 @@ export type CompileWorkflowContext = {
   checkpointer?: BaseCheckpointSaver;
   modelFactory?: typeof createChatModel;
   maxNodeExecutions?: number;
+  maxTokens?: number;
 };
 
 function getLastUserText(messages: BaseMessage[]): string {
@@ -249,6 +253,10 @@ export function compileWorkflowGraph(
 
   const modelFactory = context.modelFactory ?? createChatModel;
   const maxExec = context.maxNodeExecutions;
+  const tokenTracker: TokenTracker | undefined =
+    context.maxTokens !== undefined
+      ? { usedTokens: 0, maxTokens: context.maxTokens }
+      : undefined;
   const nodeMap = new Map<string, CanvasNode>(
     canvas.nodes.map((n) => [n.id, n])
   );
@@ -326,6 +334,7 @@ export function compileWorkflowGraph(
           collectedToolEvents: context.collectedToolEvents,
           collectedSegments: context.collectedSegments,
           modelFactory,
+          tokenTracker,
         });
 
         return {
@@ -499,10 +508,15 @@ export function compileWorkflowGraph(
             { signal: context.signal }
           );
           let summary = "";
+          addTokensAndCheckCap(tokenTracker, estimateTokens(mergedText));
           for await (const chunk of stream) {
             const delta = extractTextContent(chunk.content);
             if (delta) {
               summary += delta;
+              addTokensAndCheckCap(
+                tokenTracker,
+                Math.max(1, estimateTokens(delta))
+              );
               context.emit?.({
                 type: "token",
                 nodeId: node.id,
