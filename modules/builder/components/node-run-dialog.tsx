@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -26,14 +26,16 @@ export function NodeRunDialog({ agentId }: { agentId: string }) {
         if (!open) setInspectedNodeId(null);
       }}
     >
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <span>{entry?.nodeName ?? "Node run"}</span>
+      <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden sm:max-w-lg">
+        <DialogHeader className="min-w-0 shrink-0 pr-8">
+          <DialogTitle className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="min-w-0 break-words">
+              {entry?.nodeName ?? "Node run"}
+            </span>
             {entry && (
               <Badge
                 variant={entry.status === "failed" ? "destructive" : "mint"}
-                className="font-mono text-[10px]"
+                className="shrink-0 font-mono text-[10px]"
               >
                 {entry.status}
               </Badge>
@@ -42,37 +44,41 @@ export function NodeRunDialog({ agentId }: { agentId: string }) {
         </DialogHeader>
 
         {entry && (
-          <div className="flex flex-col gap-3 text-xs">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto pr-1 text-xs">
             <div className="flex flex-wrap gap-2 font-mono text-[11px] text-muted-foreground">
-              <span>node: {entry.nodeId}</span>
+              <span className="min-w-0 break-all">node: {entry.nodeId}</span>
               <span>· {entry.durationMs}ms</span>
               <span>· {entry.tokens} tokens</span>
             </div>
 
             {entry.error && (
-              <div className="rounded-control border-2 border-outline bg-destructive/20 p-2.5 font-mono text-[11px]">
+              <div className="min-w-0 shrink-0 rounded-control border-2 border-outline bg-destructive/20 p-2.5 font-mono text-[11px]">
                 <p className="mb-1 font-bold">Error</p>
-                <p className="whitespace-pre-wrap break-words">{entry.error}</p>
+                <div className="max-h-48 overflow-y-auto">
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {entry.error}
+                  </p>
+                </div>
               </div>
             )}
 
-            <div>
+            <div className="min-w-0">
               <p className="mb-1 font-extrabold">Input</p>
-              <pre className="max-h-36 overflow-auto rounded-control border-2 border-outline bg-background p-2.5 font-mono text-[11px] whitespace-pre-wrap break-words">
+              <pre className="max-h-36 overflow-auto rounded-control border-2 border-outline bg-background p-2.5 font-mono text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {entry.input || "(empty)"}
               </pre>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <p className="mb-1 font-extrabold">Output</p>
-              <pre className="max-h-48 overflow-auto rounded-control border-2 border-outline bg-background p-2.5 font-mono text-[11px] whitespace-pre-wrap break-words">
+              <pre className="max-h-48 overflow-auto rounded-control border-2 border-outline bg-background p-2.5 font-mono text-[11px] whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {entry.output || "(empty)"}
               </pre>
             </div>
           </div>
         )}
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <Button
             type="button"
             variant="outline"
@@ -80,10 +86,12 @@ export function NodeRunDialog({ agentId }: { agentId: string }) {
           >
             Close
           </Button>
-          <Link href={`/agents/${agentId}/runs`}>
-            <Button type="button" onClick={() => setInspectedNodeId(null)}>
-              View all runs
-            </Button>
+          <Link
+            href={`/agents/${agentId}/runs`}
+            className={buttonVariants()}
+            onClick={() => setInspectedNodeId(null)}
+          >
+            View all runs
           </Link>
         </DialogFooter>
       </DialogContent>

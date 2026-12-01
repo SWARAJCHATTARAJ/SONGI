@@ -12,6 +12,7 @@ import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useMounted } from "@/hooks/use-mounted";
 import {
   Select,
   SelectContent,
@@ -29,6 +30,7 @@ import {
 } from "@/modules/agents/hooks/use-agents";
 
 export function RunsPageContent({ agentId }: { agentId: string }) {
+  const mounted = useMounted();
   const agentQuery = useAgent(agentId);
   const runsQuery = useAgentRuns(agentId);
   const rerun = useRerunWorkflow(agentId);
@@ -182,7 +184,7 @@ export function RunsPageContent({ agentId }: { agentId: string }) {
                     {run.input || "(empty input)"}
                   </p>
                   <p className="mt-1.5 font-mono text-[10px] text-muted-foreground">
-                    {new Date(run.startedAt).toLocaleString()}
+                    {mounted ? new Date(run.startedAt).toLocaleString() : ""}
                   </p>
                 </button>
               );
@@ -210,7 +212,7 @@ export function RunsPageContent({ agentId }: { agentId: string }) {
                     </CardTitle>
                     <p className="mt-1 font-mono text-xs text-muted-foreground">
                       {activeRun.triggerType} ·{" "}
-                      {new Date(activeRun.startedAt).toLocaleString()} ·{" "}
+                      {mounted ? new Date(activeRun.startedAt).toLocaleString() : ""} ·{" "}
                       {activeRun.tokens} tokens
                     </p>
                   </div>

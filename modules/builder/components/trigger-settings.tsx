@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Copy01Icon, RefreshIcon } from "@hugeicons/core-free-icons";
 import { AppIcon } from "@/components/app-icon";
+import { useMounted } from "@/hooks/use-mounted";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,10 +40,10 @@ export function TriggerSettings({
 }) {
   const webhookQuery = useAgentWebhook(agentId);
   const regenerate = useRegenerateWebhookSecret(agentId);
+  const mounted = useMounted();
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
 
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://your-app";
+  const origin = mounted ? window.location.origin : "https://your-app";
   const displaySecret =
     revealedSecret ?? webhookQuery.data?.secretPrefix ?? "<generate-secret>";
   const webhookUrl = `${origin}/api/hooks/${agentId}/${displaySecret}`;

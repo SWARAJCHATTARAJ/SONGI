@@ -15,6 +15,7 @@ import {
 } from "@xyflow/react";
 import { useTheme } from "next-themes";
 import { useCallback } from "react";
+import { useMounted } from "@/hooks/use-mounted";
 import {
   EmailNode,
   HttpRequestNode,
@@ -62,6 +63,7 @@ const edgeTypes: EdgeTypes = {
 
 export function AgentCanvas() {
   const { resolvedTheme } = useTheme();
+  const mounted = useMounted();
   const nodes = useCanvasStore((s) => s.nodes);
   const edges = useCanvasStore((s) => s.edges);
   const onNodesChange = useCanvasStore((s) => s.onNodesChange);
@@ -145,7 +147,7 @@ export function AgentCanvas() {
         onConnect={onConnect}
         onNodeClick={(_, node) => selectNode(node.id)}
         onPaneClick={() => selectNode(null)}
-        forceColorMode={resolvedTheme === "light" ? "light" : "dark"}
+        forceColorMode={mounted && resolvedTheme === "light" ? "light" : "dark"}
         fitView
         deleteKeyCode={["Backspace", "Delete"]}
       >

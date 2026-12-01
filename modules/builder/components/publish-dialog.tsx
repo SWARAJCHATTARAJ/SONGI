@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { RefreshIcon, Rocket01Icon } from "@hugeicons/core-free-icons";
 import { AppIcon } from "@/components/app-icon";
+import { useMounted } from "@/hooks/use-mounted";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +37,7 @@ export function PublishDialog({
   hasUnsavedDraft: boolean;
 }) {
   const initFromCanvas = useCanvasStore((s) => s.initFromCanvas);
+  const mounted = useMounted();
   const versionsQuery = useAgentVersions(agent.id);
   const publish = usePublishAgent(agent.id);
   const restore = useRestoreAgentVersion(agent.id);
@@ -154,7 +156,7 @@ export function PublishDialog({
                       </span>
                     </div>
                     <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                      {new Date(ver.createdAt).toLocaleString()}
+                      {mounted ? new Date(ver.createdAt).toLocaleString() : ""}
                     </p>
                   </div>
 
