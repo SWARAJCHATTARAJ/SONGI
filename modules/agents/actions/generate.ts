@@ -5,7 +5,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { fail, type ActionResult } from "@/lib/action-result";
 import { prisma } from "@/lib/db";
-import { getEnv } from "@/lib/env";
 import { toJsonValue } from "@/lib/json";
 import { getSessionUserId } from "@/lib/session";
 import {
@@ -47,7 +46,7 @@ export async function generateAgentAction(
   }
 
   try {
-    const provider = getEnv().LLM_PROVIDER;
+    const provider = "groq";
     const { modelId } = await resolveRuntimeModel({ provider, modelId: "default" });
     const model = createChatModel({ provider, modelId, temperature: 0.3 });
     const signal = AbortSignal.timeout(45_000);

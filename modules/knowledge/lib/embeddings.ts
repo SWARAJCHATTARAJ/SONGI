@@ -4,6 +4,9 @@ import { getEnv } from "@/lib/env";
 
 export const KNOWLEDGE_COLUMN_DIMENSIONS = 1024;
 
+const DEFAULT_BASE_URL = "https://api.mistral.ai/v1";
+const DEFAULT_MODEL = "mistral-embed";
+
 export class EmbeddingsConfigurationError extends Error {
   constructor(message: string) {
     super(message);
@@ -13,15 +16,14 @@ export class EmbeddingsConfigurationError extends Error {
 
 export type EmbeddingsConfigStatus = {
   configured: boolean;
-  missing: Array<"NVIDIA_API_KEY" | "EMBEDDINGS_MODEL">;
-  model: string | null;
+  missing: Array<"EMBEDDINGS_API_KEY">;
+  model: string;
   dimensions: number;
   columnDimensions: number;
   dimensionMismatch: boolean;
 };
 
 export type EmbedOptions = {
-  inputType?: "passage" | "query";
   modelOverride?: string;
   signal?: AbortSignal;
   batchSize?: number;
@@ -40,19 +42,17 @@ function readEmbeddingEnv() {
   try {
     const env = getEnv();
     return {
-      apiKey: env.NVIDIA_API_KEY,
-      baseUrl: env.NVIDIA_BASE_URL,
-      model: env.EMBEDDINGS_MODEL,
+      apiKey: env.EMBEDDINGS_API_KEY,
+      baseUrl: env.EMBEDDINGS_BASE_URL,
+      model: env.EMBEDDINGS_MODEL ?? DEFAULT_MODEL,
       dimensions: env.EMBEDDINGS_DIMENSIONS,
     };
   } catch {
     const rawDim = Number(process.env.EMBEDDINGS_DIMENSIONS);
     return {
-      apiKey: process.env.NVIDIA_API_KEY?.trim() || undefined,
-      baseUrl:
-        process.env.NVIDIA_BASE_URL?.trim() ||
-        "https://integrate.api.nvidia.com/v1",
-      model: process.env.EMBEDDINGS_MODEL?.trim() || undefined,
+      apiKey: process.env.EMBEDDINGS_API_KEY?.trim() || undefined,
+      baseUrl: process.env.EMBEDDINGS_BASE_URL?.trim() || DEFAULT_BASE_URL,
+      model: process.env.EMBEDDINGS_MODEL?.trim() || DEFAULT_MODEL,
       dimensions:
         Number.isInteger(rawDim) && rawDim >= 128 && rawDim <= 3072
           ? rawDim
@@ -63,16 +63,15 @@ function readEmbeddingEnv() {
 
 export function getEmbeddingsConfigStatus(): EmbeddingsConfigStatus {
   const env = readEmbeddingEnv();
-  const missing: Array<"NVIDIA_API_KEY" | "EMBEDDINGS_MODEL"> = [];
-  if (!env.apiKey) missing.push("NVIDIA_API_KEY");
-  if (!env.model) missing.push("EMBEDDINGS_MODEL");
+  const missing: Array<"EMBEDDINGS_API_KEY"> = [];
+  if (!env.apiKey) missing.push("EMBEDDINGS_API_KEY");
 
   const dimensionMismatch = env.dimensions !== KNOWLEDGE_COLUMN_DIMENSIONS;
 
   return {
     configured: missing.length === 0 && !dimensionMismatch,
     missing,
-    model: env.model ?? null,
+    model: env.model,
     dimensions: env.dimensions,
     columnDimensions: KNOWLEDGE_COLUMN_DIMENSIONS,
     dimensionMismatch,
@@ -80,7 +79,6 @@ export function getEmbeddingsConfigStatus(): EmbeddingsConfigStatus {
 }
 
 export function resolveEmbeddingConfig(options?: EmbedOptions): {
-  provider: "nvidia";
   model: string;
   url: string;
   apiKey: string;
@@ -89,17 +87,11 @@ export function resolveEmbeddingConfig(options?: EmbedOptions): {
   const env = readEmbeddingEnv();
   if (!env.apiKey) {
     throw new EmbeddingsConfigurationError(
-      "NVIDIA_API_KEY is missing. Add NVIDIA_API_KEY to .env to enable Knowledge embeddings."
+      "EMBEDDINGS_API_KEY is missing. Set it to enable Knowledge uploads and search."
     );
   }
 
   const model = options?.modelOverride?.trim() || env.model;
-  if (!model) {
-    throw new EmbeddingsConfigurationError(
-      "EMBEDDINGS_MODEL is not configured. Set EMBEDDINGS_MODEL (and EMBEDDINGS_DIMENSIONS=1024) in .env to enable Knowledge uploads and search."
-    );
-  }
-
   if (env.dimensions !== KNOWLEDGE_COLUMN_DIMENSIONS) {
     throw new EmbeddingsConfigurationError(
       `EMBEDDINGS_DIMENSIONS (${env.dimensions}) does not match the database vector(${KNOWLEDGE_COLUMN_DIMENSIONS}) column. Approve a schema migration before changing dimensions.`
@@ -108,7 +100,6 @@ export function resolveEmbeddingConfig(options?: EmbedOptions): {
 
   const base = env.baseUrl.replace(/\/+$/, "");
   return {
-    provider: "nvidia",
     model,
     url: `${base}/embeddings`,
     apiKey: env.apiKey,
@@ -185,7 +176,7 @@ async function fetchEmbeddingBatchWithRetry(params: {
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
         const error = new Error(
-          `Embeddings API (nvidia) failed (${res.status}): ${errText.slice(0, 200)}`
+          `Embeddings API failed (${res.status}): ${errText.slice(0, 200)}`
         );
         if (isRetryableStatus(res.status) && attempt < params.maxRetries) {
           lastError = error;
@@ -252,8 +243,6 @@ export async function embedTexts(
       model: cfg.model,
       input: batch,
       encoding_format: "float",
-      input_type: options?.inputType ?? "passage",
-      truncate: "END",
     };
 
     const json = await fetchEmbeddingBatchWithRetry({

@@ -36,14 +36,6 @@ export const STATIC_FALLBACK_MODELS: Record<LlmProvider, ListedModel[]> = {
       verified: false,
     },
   ],
-  nvidia: [
-    {
-      id: "moonshotai/kimi-k3.1-pro",
-      label: "moonshotai/kimi-k3.1-pro (not verified)",
-      provider: "nvidia",
-      verified: false,
-    },
-  ],
 };
 
 const KNOWN_LEGACY_UNAVAILABLE_MODELS = new Set([
@@ -59,6 +51,7 @@ const KNOWN_LEGACY_UNAVAILABLE_MODELS = new Set([
   "gpt-4-turbo",
   "gpt-3.5-turbo",
   "meta/llama-3.3-70b-instruct",
+  "moonshotai/kimi-k3.1-pro",
 ]);
 
 export function isKnownLegacyUnavailableModel(modelId: string): boolean {
@@ -164,19 +157,11 @@ function readProviderEnv() {
     return {
       groqApiKey: env.GROQ_API_KEY,
       groqDefaultModel: env.GROQ_DEFAULT_MODEL,
-      nvidiaApiKey: env.NVIDIA_API_KEY,
-      nvidiaBaseUrl: env.NVIDIA_BASE_URL,
-      nvidiaDefaultModel: env.NVIDIA_DEFAULT_MODEL,
     };
   } catch {
     return {
       groqApiKey: process.env.GROQ_API_KEY?.trim() || undefined,
       groqDefaultModel: process.env.GROQ_DEFAULT_MODEL?.trim() || undefined,
-      nvidiaApiKey: process.env.NVIDIA_API_KEY?.trim() || undefined,
-      nvidiaBaseUrl:
-        process.env.NVIDIA_BASE_URL?.trim() ||
-        "https://integrate.api.nvidia.com/v1",
-      nvidiaDefaultModel: process.env.NVIDIA_DEFAULT_MODEL?.trim() || undefined,
     };
   }
 }
@@ -189,7 +174,6 @@ function buildFallbackModels(provider: LlmProvider): ListedModel[] {
 // so automatic choices go by preference rather than by position.
 const PREFERRED_DEFAULT_MODELS = [
   "openai/gpt-oss-120b",
-  "moonshotai/kimi-k3.1-pro",
   "openai/gpt-oss-20b",
 ];
 const PREFERRED_SMALL_MODELS = ["openai/gpt-oss-20b"];
@@ -230,12 +214,8 @@ export async function listProviderModels(params: {
 }): Promise<ListModelsResult> {
   const env = readProviderEnv();
   const provider = params.provider;
-  const apiKey =
-    params.apiKeyOverride?.trim() ||
-    (provider === "groq" ? env.groqApiKey : env.nvidiaApiKey);
-
-  const envDefault =
-    provider === "groq" ? env.groqDefaultModel : env.nvidiaDefaultModel;
+  const apiKey = params.apiKeyOverride?.trim() || env.groqApiKey;
+  const envDefault = env.groqDefaultModel;
 
   if (!apiKey) {
     const fallback = buildFallbackModels(provider);
@@ -247,10 +227,7 @@ export async function listProviderModels(params: {
     };
   }
 
-  const baseUrl =
-    provider === "groq"
-      ? "https://api.groq.com/openai/v1"
-      : env.nvidiaBaseUrl.replace(/\/+$/, "");
+  const baseUrl = "https://api.groq.com/openai/v1";
 
   const cacheKey = `${provider}:${baseUrl}:${hashKey(apiKey)}`;
   const now = Date.now();
@@ -379,9 +356,7 @@ export async function resolveRuntimeModel(params: {
   const defaultModel =
     listed.defaultModelId ??
     listed.models[0]?.id ??
-    (params.provider === "groq"
-      ? "openai/gpt-oss-120b"
-      : "moonshotai/kimi-k3.1-pro");
+    "openai/gpt-oss-120b";
 
   const requested = params.modelId?.trim();
   if (!requested || requested === "default") {

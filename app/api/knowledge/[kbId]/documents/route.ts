@@ -154,7 +154,7 @@ export async function POST(
       throw new Error("Document contains no readable text.");
     }
 
-    const embeddings = await embedTexts(chunks, { inputType: "passage" });
+    const embeddings = await embedTexts(chunks);
     await ingestDocumentChunks({
       kbId: kb.id,
       documentId: doc.id,

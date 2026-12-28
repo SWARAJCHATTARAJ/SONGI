@@ -5,13 +5,15 @@ import {
   type CanvasState,
 } from "./schema";
 
+const REMOVED_PROVIDERS = new Set<unknown>(["openai", "nvidia"]);
+
 export function sanitizeLegacyDefinition(rawDefinition: unknown): unknown {
   if (!rawDefinition || typeof rawDefinition !== "object") return rawDefinition;
   const def = rawDefinition as Record<string, unknown>;
   if (
     def.model &&
     typeof def.model === "object" &&
-    (def.model as Record<string, unknown>).provider === "openai"
+    REMOVED_PROVIDERS.has((def.model as Record<string, unknown>).provider)
   ) {
     return {
       ...def,
@@ -37,7 +39,7 @@ export function sanitizeLegacyCanvas(rawCanvas: unknown): unknown {
       const n = node as Record<string, unknown>;
       if (!n.data || typeof n.data !== "object") return node;
       const data = n.data as Record<string, unknown>;
-      if (data.provider === "openai") {
+      if (REMOVED_PROVIDERS.has(data.provider)) {
         return {
           ...n,
           data: {

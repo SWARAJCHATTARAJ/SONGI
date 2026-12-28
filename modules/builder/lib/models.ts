@@ -9,7 +9,6 @@ export type ModelOption = {
 
 export const PROVIDER_LABELS: Record<LlmProvider, string> = {
   groq: "Groq",
-  nvidia: "NVIDIA NIM",
 };
 
 export const STATIC_FALLBACK_MODEL_OPTIONS: ModelOption[] = [
@@ -23,12 +22,6 @@ export const STATIC_FALLBACK_MODEL_OPTIONS: ModelOption[] = [
     provider: "groq",
     id: "openai/gpt-oss-20b",
     label: "openai/gpt-oss-20b (not verified)",
-    verified: false,
-  },
-  {
-    provider: "nvidia",
-    id: "moonshotai/kimi-k3.1-pro",
-    label: "moonshotai/kimi-k3.1-pro (not verified)",
     verified: false,
   },
 ];
@@ -46,6 +39,7 @@ const KNOWN_LEGACY_MODELS = new Set([
   "gpt-4-turbo",
   "gpt-3.5-turbo",
   "meta/llama-3.3-70b-instruct",
+  "moonshotai/kimi-k3.1-pro",
 ]);
 
 export function getFallbackModelsForProvider(

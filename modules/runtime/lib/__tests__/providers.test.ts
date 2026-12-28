@@ -32,15 +32,13 @@ afterEach(() => {
   resetProviderLimiterForTests();
   delete process.env.GROQ_API_KEY;
   delete process.env.GROQ_DEFAULT_MODEL;
-  delete process.env.NVIDIA_API_KEY;
-  delete process.env.NVIDIA_DEFAULT_MODEL;
 });
 
 describe("providers, model listing, errors, limits, and reasoning isolation", () => {
-  it("restricts providers to groq and nvidia and migrates legacy openai definitions", () => {
+  it("only offers groq and migrates agents saved with a removed provider", () => {
     expect(llmProviderSchema.safeParse("groq").success).toBe(true);
-    expect(llmProviderSchema.safeParse("nvidia").success).toBe(true);
-    expect(llmProviderSchema.safeParse("openai").success).toBe(false);
+    expect(llmProviderSchema.parse("nvidia")).toBe("groq");
+    expect(llmProviderSchema.parse("openai")).toBe("groq");
 
     const migrated = ensureCanvasState(
       {
@@ -132,19 +130,16 @@ describe("providers, model listing, errors, limits, and reasoning isolation", ()
     ]);
     expect(noKeyGroq.models.every((m) => !m.verified)).toBe(true);
 
-    process.env.NVIDIA_API_KEY = "nvapi-test";
+    process.env.GROQ_API_KEY = "gsk_test_789";
     const failingFetch: typeof fetch = async () =>
       new Response("Service down", { status: 503 });
-    const nvidiaFallback = await listProviderModels({
-      provider: "nvidia",
+    const downFallback = await listProviderModels({
+      provider: "groq",
       fetchImpl: failingFetch,
     });
-    expect(nvidiaFallback.source).toBe("fallback");
-    expect(nvidiaFallback.models.map((m) => m.id)).toEqual([
-      "moonshotai/kimi-k3.1-pro",
-    ]);
-    expect(nvidiaFallback.models[0]?.verified).toBe(false);
-    expect(nvidiaFallback.error).toContain("503");
+    expect(downFallback.source).toBe("fallback");
+    expect(downFallback.models.every((m) => !m.verified)).toBe(true);
+    expect(downFallback.error).toContain("503");
   });
 
   it("falls back unavailable saved models like llama-3.3-70b-versatile to default", async () => {
@@ -225,7 +220,7 @@ describe("providers, model listing, errors, limits, and reasoning isolation", ()
 
     let attempts = 0;
     const retried = await withProviderExecution(
-      "nvidia",
+      "groq",
       async () => {
         attempts += 1;
         if (attempts < 2) {
@@ -239,7 +234,7 @@ describe("providers, model listing, errors, limits, and reasoning isolation", ()
     expect(attempts).toBe(2);
   });
 
-  it("never leaks NVIDIA reasoning_content or thinking blocks into chat or history", async () => {
+  it("never leaks reasoning_content or thinking blocks into chat or history", async () => {
     class ReasoningMockModel extends BaseChatModel {
       _llmType() {
         return "mock-reasoning";
@@ -281,9 +276,9 @@ describe("providers, model listing, errors, limits, and reasoning isolation", ()
     const res = await runAgentNode({
       nodeId: "n1",
       data: agentNodeDataSchema.parse({
-        label: "NVIDIA Agent",
-        provider: "nvidia",
-        modelId: "moonshotai/kimi-k3.1-pro",
+        label: "Reasoning Agent",
+        provider: "groq",
+        modelId: "openai/gpt-oss-120b",
       }),
       messages: [new HumanMessage("Hello")],
       userId: "u1",

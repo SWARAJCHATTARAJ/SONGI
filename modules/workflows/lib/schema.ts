@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-export const llmProviderSchema = z.enum(["groq", "nvidia"]);
+// Saved agents may still name a provider that has since been removed.
+export const llmProviderSchema = z.enum(["groq"]).catch("groq");
 export type LlmProvider = z.infer<typeof llmProviderSchema>;
 
 export const githubConfigSchema = z.object({

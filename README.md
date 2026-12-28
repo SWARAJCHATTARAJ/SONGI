@@ -47,7 +47,7 @@ flowchart LR
   C --> D[Agents, routers, tools]
   D -->|server-sent events| E[Chat and canvas]
   D <--> F[(Postgres + pgvector)]
-  D --> G[Groq or NVIDIA NIM]
+  D --> G[Groq]
   H[Webhook or cron] --> C
 ```
 
@@ -64,7 +64,7 @@ Language models are enthusiastic and URLs are sometimes hostile, so:
 
 ## Run it locally
 
-You need Node.js 20 or newer, pnpm, PostgreSQL with `pgvector` ([Neon](https://neon.tech) works well), a [Groq](https://console.groq.com) or NVIDIA NIM API key, and a GitHub OAuth app whose callback URL is `http://localhost:3000/api/auth/callback/github`.
+You need Node.js 20 or newer, pnpm, PostgreSQL with `pgvector` ([Neon](https://neon.tech) works well), a [Groq](https://console.groq.com) API key, and a GitHub OAuth app whose callback URL is `http://localhost:3000/api/auth/callback/github`.
 
 ```bash
 git clone https://github.com/SWARAJCHATTARAJ/SONGI.git
@@ -88,7 +88,7 @@ Open [localhost:3000](http://localhost:3000) and make a friend.
 
 **Migrations.** Prisma can't describe the pgvector HNSW index, so it helpfully offers to delete it. Create migrations with `--create-only`, remove any `DROP INDEX "knowledge_chunk_embedding_hnsw_idx"` line, then run `migrate deploy`.
 
-**Knowledge uploads greyed out?** Set `NVIDIA_API_KEY` and `EMBEDDINGS_MODEL`. The embedding size has to be 1024.
+**Knowledge uploads greyed out?** Set `EMBEDDINGS_API_KEY` to a Mistral key. The embedding size has to be 1024.
 
 **Your API keys, other people's prompts.** Anyone who can sign in with GitHub can run agents on the keys in your `.env`. The limit is per user, with no overall cap, so think about that before sharing the link widely.
 
