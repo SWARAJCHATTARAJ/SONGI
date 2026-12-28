@@ -6,8 +6,15 @@ import { requireUnauth } from "@/modules/auth/actions";
 import { InteractiveLoginFace } from "@/modules/auth/components/interactive-login-face";
 import { SignInForm } from "@/modules/auth/components/sign-in-form";
 
-async function LoginContent() {
+type LoginSearchParams = Promise<{ error?: string }>;
+
+async function LoginContent({
+  searchParams,
+}: {
+  searchParams: LoginSearchParams;
+}) {
   await requireUnauth();
+  const { error } = await searchParams;
 
   return (
     <div className="flex w-full max-w-md flex-col items-center gap-8 py-8">
@@ -21,7 +28,12 @@ async function LoginContent() {
       </div>
 
       <Card className="w-full border-[3px] shadow-hard-lg">
-        <CardContent>
+        <CardContent className="flex flex-col gap-3">
+          {error && (
+            <p role="alert" className="text-center text-sm text-destructive">
+              Sign-in didn&apos;t finish. Please try again.
+            </p>
+          )}
           <SignInForm />
         </CardContent>
       </Card>
@@ -29,10 +41,14 @@ async function LoginContent() {
   );
 }
 
-export default function SignInPage() {
+export default function SignInPage({
+  searchParams,
+}: {
+  searchParams: LoginSearchParams;
+}) {
   return (
     <Suspense fallback={<Spinner className="size-6" />}>
-      <LoginContent />
+      <LoginContent searchParams={searchParams} />
     </Suspense>
   );
 }

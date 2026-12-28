@@ -28,8 +28,31 @@ function isPublicApi(pathname: string): boolean {
   );
 }
 
+// Sign-in cookies belong to one host, and GitHub always returns to
+// BETTER_AUTH_URL, so pages opened on another Vercel address move there first.
+function canonicalRedirect(request: NextRequest): URL | null {
+  const appUrl = process.env.BETTER_AUTH_URL;
+  if (process.env.VERCEL_ENV !== "production" || !appUrl) return null;
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+
+  const { pathname, search } = request.nextUrl;
+  // Cron and webhook callers may not follow redirects.
+  if (pathname.startsWith("/api/")) return null;
+
+  const target = new URL(appUrl);
+  if (request.headers.get("host") === target.host) return null;
+  target.pathname = pathname;
+  target.search = search;
+  return target;
+}
+
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  const canonical = canonicalRedirect(request);
+  if (canonical) {
+    return applySecurityHeaders(NextResponse.redirect(canonical));
+  }
 
   if (isPublicApi(pathname)) {
     return applySecurityHeaders(NextResponse.next());

@@ -8,6 +8,8 @@ export async function signIn() {
   const res = await auth.api.signInSocial({
     body: {
       provider: "github",
+      callbackURL: "/agents",
+      errorCallbackURL: "/login",
       disableRedirect: true,
     },
     headers: await headers(),
