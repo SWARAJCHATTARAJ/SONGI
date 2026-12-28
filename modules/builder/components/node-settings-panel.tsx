@@ -21,6 +21,7 @@ import { GithubSettings } from "@/modules/builder/components/github-settings";
 import { ModelSelector } from "@/modules/builder/components/model-selector";
 import { ToolPicker } from "@/modules/builder/components/tool-picker";
 import { TriggerSettings } from "@/modules/builder/components/trigger-settings";
+import { TextField } from "@/modules/builder/components/setting-fields";
 import {
   ExpressionErrorNote,
   VariablePicker,
@@ -194,16 +195,11 @@ export function NodeSettingsPanel() {
             onDelete={() => deleteNode(selectedNode.id)}
           />
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="router-label" className="text-xs font-extrabold">
-              Node name
-            </Label>
-            <Input
-              id="router-label"
-              value={data.label}
-              onChange={(e) => update({ label: e.target.value })}
-            />
-          </div>
+          <TextField
+            label="Node name"
+            value={data.label}
+            onChange={(label) => update({ label })}
+          />
 
           <div className="grid grid-cols-2 gap-2.5">
             <div className="flex flex-col gap-1.5">
@@ -371,16 +367,11 @@ export function NodeSettingsPanel() {
             onDelete={() => deleteNode(selectedNode.id)}
           />
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="sup-label" className="text-xs font-extrabold">
-              Node name
-            </Label>
-            <Input
-              id="sup-label"
-              value={data.label}
-              onChange={(e) => update({ label: e.target.value })}
-            />
-          </div>
+          <TextField
+            label="Node name"
+            value={data.label}
+            onChange={(label) => update({ label })}
+          />
 
           <ModelSelector
             provider={data.provider}
@@ -443,16 +434,11 @@ export function NodeSettingsPanel() {
             onDelete={() => deleteNode(selectedNode.id)}
           />
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="merge-label" className="text-xs font-extrabold">
-              Node name
-            </Label>
-            <Input
-              id="merge-label"
-              value={data.label}
-              onChange={(e) => update({ label: e.target.value })}
-            />
-          </div>
+          <TextField
+            label="Node name"
+            value={data.label}
+            onChange={(label) => update({ label })}
+          />
 
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs font-extrabold">Merge mode</Label>
@@ -512,16 +498,11 @@ export function NodeSettingsPanel() {
           onDelete={() => deleteNode(selectedNode.id)}
         />
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="loop-label" className="text-xs font-extrabold">
-            Node name
-          </Label>
-          <Input
-            id="loop-label"
-            value={data.label}
-            onChange={(e) => update({ label: e.target.value })}
-          />
-        </div>
+        <TextField
+          label="Node name"
+          value={data.label}
+          onChange={(label) => update({ label })}
+        />
 
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="loop-max" className="text-xs font-extrabold">
@@ -576,16 +557,11 @@ export function NodeSettingsPanel() {
             onDelete={() => deleteNode(selectedNode.id)}
           />
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="tool-node-label" className="text-xs font-extrabold">
-              Node name
-            </Label>
-            <Input
-              id="tool-node-label"
-              value={data.label}
-              onChange={(e) => update({ label: e.target.value })}
-            />
-          </div>
+          <TextField
+            label="Node name"
+            value={data.label}
+            onChange={(label) => update({ label })}
+          />
 
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs font-extrabold">Tool</Label>
@@ -795,16 +771,11 @@ export function NodeSettingsPanel() {
           onDelete={() => deleteNode(selectedNode.id)}
         />
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="approval-label" className="text-xs font-extrabold">
-            Node name
-          </Label>
-          <Input
-            id="approval-label"
-            value={data.label}
-            onChange={(e) => update({ label: e.target.value })}
-          />
-        </div>
+        <TextField
+          label="Node name"
+          value={data.label}
+          onChange={(label) => update({ label })}
+        />
 
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="approval-prompt" className="text-xs font-extrabold">
@@ -839,16 +810,11 @@ export function NodeSettingsPanel() {
           onDelete={() => deleteNode(selectedNode.id)}
         />
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="agent-node-label" className="text-xs font-extrabold">
-            Node name
-          </Label>
-          <Input
-            id="agent-node-label"
-            value={data.label}
-            onChange={(e) => update({ label: e.target.value })}
-          />
-        </div>
+        <TextField
+          label="Node name"
+          value={data.label}
+          onChange={(label) => update({ label })}
+        />
 
         <ModelSelector
           provider={data.provider}
@@ -902,7 +868,7 @@ export function NodeSettingsPanel() {
             rows={5}
             value={data.instructions}
             onChange={(e) => update({ instructions: e.target.value })}
-            placeholder="Describe how this friend should help..."
+            placeholder="Describe how this agent should help..."
             className="text-xs"
           />
           <VariablePicker

@@ -1,7 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import { getEnv } from "@/lib/env";
-import { fetchWithTimeout, trimToolOutput } from "./trim";
+import { fetchWithTimeout, trimToolOutput } from "./safe-fetch";
 
 const webSearchInputSchema = z.object({
   query: z.string().trim().min(1, "Search query is required").max(400),

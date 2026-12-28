@@ -1,6 +1,6 @@
 import { tool, type StructuredToolInterface } from "@langchain/core/tools";
 import { z } from "zod";
-import { trimToolOutput } from "@/modules/tools/lib/trim";
+import { trimToolOutput } from "@/modules/tools/lib/safe-fetch";
 import type { GithubConfig } from "@/modules/workflows/lib/schema";
 import { githubFetchJson, githubFetchText } from "./client";
 import { getUserGithubToken } from "./token";

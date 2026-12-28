@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { unwrap } from "@/lib/action-result";
 import {
   getToolAvailabilityAction,
   listModelsAction,
@@ -17,11 +18,7 @@ export const modelQueryKeys = {
 export function useToolAvailability() {
   return useQuery({
     queryKey: modelQueryKeys.toolAvailability,
-    queryFn: async () => {
-      const res = await getToolAvailabilityAction();
-      if (!res.ok) throw new Error(res.error);
-      return res.data;
-    },
+    queryFn: async () => unwrap(await getToolAvailabilityAction()),
     staleTime: 5 * 60 * 1000,
   });
 }
@@ -32,11 +29,7 @@ export function useProviderModels(
 ) {
   return useQuery({
     queryKey: modelQueryKeys.list(provider, credentialId),
-    queryFn: async () => {
-      const res = await listModelsAction({ provider, credentialId });
-      if (!res.ok) throw new Error(res.error);
-      return res.data;
-    },
+    queryFn: async () => unwrap(await listModelsAction({ provider, credentialId })),
     staleTime: 10 * 60 * 1000,
   });
 }
@@ -48,10 +41,6 @@ export function useTestNodeModel() {
       modelId: string;
       credentialId?: string;
       mode: "chat" | "tools";
-    }) => {
-      const res = await testNodeModelAction(input);
-      if (!res.ok) throw new Error(res.error);
-      return res.data;
-    },
+    }) => unwrap(await testNodeModelAction(input)),
   });
 }

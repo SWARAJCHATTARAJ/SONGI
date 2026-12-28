@@ -1,22 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { z } from "zod";
-import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import type { ActionResult } from "@/modules/agents/actions";
+import { fail, type ActionResult } from "@/lib/action-result";
+import { withUser } from "@/lib/session";
 import {
   getEmbeddingsConfigStatus,
   type EmbeddingsConfigStatus,
 } from "@/modules/knowledge/lib/embeddings";
-
-async function getSessionUserId(): Promise<string | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  return session?.user?.id ?? null;
-}
 
 export type KnowledgeDocumentDto = {
   id: string;
@@ -47,33 +39,15 @@ const createKbSchema = z.object({
 export async function getKnowledgeConfigStatusAction(): Promise<
   ActionResult<EmbeddingsConfigStatus>
 > {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
+  return withUser("Could not read embeddings configuration.", async () => {
     return { ok: true, data: getEmbeddingsConfigStatus() };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not read embeddings configuration.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function listKnowledgeBasesAction(): Promise<
   ActionResult<KnowledgeBaseDto[]>
 > {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not load knowledge bases.", async (userId) => {
     const rows = await prisma.knowledgeBase.findMany({
       where: { userId },
       orderBy: { updatedAt: "desc" },
@@ -105,34 +79,16 @@ export async function listKnowledgeBasesAction(): Promise<
         })),
       })),
     };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not load knowledge bases.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function createKnowledgeBaseAction(
   rawInput: unknown
 ): Promise<ActionResult<KnowledgeBaseDto>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not create knowledge base.", async (userId) => {
     const parsed = createKbSchema.safeParse(rawInput);
     if (!parsed.success) {
-      return {
-        ok: false,
-        error: parsed.error.issues[0]?.message ?? "Invalid knowledge base.",
-        code: "VALIDATION",
-      };
+      return fail("VALIDATION", parsed.error.issues[0]?.message ?? "Invalid knowledge base.");
     }
 
     const created = await prisma.knowledgeBase.create({
@@ -155,72 +111,37 @@ export async function createKnowledgeBaseAction(
         documents: [],
       },
     };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not create knowledge base.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function deleteKnowledgeBaseAction(
   kbId: string
 ): Promise<ActionResult<{ id: string }>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not delete knowledge base.", async (userId) => {
     const deleted = await prisma.knowledgeBase.deleteMany({
       where: { id: kbId, userId },
     });
     if (deleted.count === 0) {
-      return { ok: false, error: "Knowledge base not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Knowledge base not found");
     }
 
     revalidatePath("/knowledge");
     return { ok: true, data: { id: kbId } };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not delete knowledge base.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function deleteKbDocumentAction(
   documentId: string
 ): Promise<ActionResult<{ id: string }>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not delete document.", async (userId) => {
     const deleted = await prisma.knowledgeDocument.deleteMany({
       where: { id: documentId, userId },
     });
     if (deleted.count === 0) {
-      return { ok: false, error: "Document not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Document not found");
     }
 
     revalidatePath("/knowledge");
     return { ok: true, data: { id: documentId } };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Could not delete document.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }

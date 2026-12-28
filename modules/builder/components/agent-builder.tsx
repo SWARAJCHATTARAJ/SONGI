@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity01Icon,
   Add01Icon,
@@ -30,7 +30,7 @@ import {
 import { AgentFace, getAgentTone } from "@/components/agent-face";
 import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -51,12 +51,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import {
   useLatestNodeStatuses,
   useSaveAgentCanvas,
   useUpdateAgentMetadata,
 } from "@/modules/agents/hooks/use-agents";
-import { buildAgentExportPayload } from "@/modules/agents/lib/export-import";
+import { downloadAgentExport } from "@/modules/agents/lib/export-import";
 import type { AgentDto } from "@/modules/agents/lib/serializers";
 import { AgentCanvas } from "@/modules/builder/components/agent-canvas";
 import { NodeRunDialog } from "@/modules/builder/components/node-run-dialog";
@@ -89,6 +90,10 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
   }, [nodeStatusesQuery.data, setLatestNodeStatuses]);
 
   const [rightTab, setRightTab] = useState<"settings" | "chat">("chat");
+  // Phones show one pane at a time; large screens show canvas and panel together.
+  const [mobileView, setMobileView] = useState<"canvas" | "chat" | "settings">(
+    "canvas"
+  );
   const [editOpen, setEditOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState(agent.name);
@@ -131,6 +136,22 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
     }
   }
 
+  // Ctrl/Cmd+S saves the workflow instead of the web page.
+  const saveRef = useRef(handleSave);
+  useEffect(() => {
+    saveRef.current = handleSave;
+  });
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveRef.current();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   async function handleSaveMetadata(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -152,12 +173,12 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
   }
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-outline bg-panel px-4 py-2.5">
+    <div className="flex h-[calc(100dvh-8rem)] flex-col md:h-[calc(100dvh-4rem)]">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b-[3px] border-outline bg-panel px-3 py-2 lg:gap-3 lg:px-4 lg:py-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <Link
             href="/agents"
-            className="inline-flex size-9 shrink-0 items-center justify-center rounded-control border-2 border-outline bg-card shadow-hard-sm transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+            className={buttonVariants({ variant: "outline", size: "icon" })}
             aria-label="Back to agents"
           >
             <AppIcon icon={ArrowLeft01Icon} className="size-4" />
@@ -188,11 +209,11 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
                 <AppIcon icon={Edit02Icon} className="size-3" />
               </button>
               {isDirty ? (
-                <Badge variant="lemon" className="-rotate-2">
+                <Badge variant="lemon">
                   Unsaved
                 </Badge>
               ) : (
-                <Badge variant="mint" className="-rotate-2">
+                <Badge variant="mint">
                   Saved
                 </Badge>
               )}
@@ -207,18 +228,18 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
               )}
             </div>
             {agent.description && (
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="hidden truncate text-xs text-muted-foreground lg:block">
                 {agent.description}
               </p>
             )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full items-center gap-2.5 overflow-x-auto pb-1 lg:w-auto lg:flex-wrap lg:overflow-visible lg:pb-0">
           {graphStatus && !graphStatus.valid && (
             <Badge
               variant="destructive"
-              className="max-w-xs truncate rotate-1 gap-1"
+              className="max-w-xs truncate gap-1"
               title={graphStatus.errors.join(" ")}
             >
               <AppIcon icon={AlertCircleIcon} className="size-3 shrink-0" />
@@ -353,7 +374,7 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
 
           <Link
             href={`/agents/${agent.id}/runs`}
-            className="inline-flex h-8 items-center gap-1.5 rounded-control border-2 border-outline bg-card px-2.5 text-xs font-extrabold shadow-hard-sm transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             <AppIcon icon={Activity01Icon} className="size-3.5" />
             Runs
@@ -363,21 +384,12 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => {
-              const payload = buildAgentExportPayload({
+            onClick={() =>
+              downloadAgentExport({
                 ...agent,
                 canvas: flowToCanvasState(nodes, edges),
-              });
-              const blob = new Blob([JSON.stringify(payload, null, 2)], {
-                type: "application/json",
-              });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = `${agent.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "agent"}.songi.json`;
-              a.click();
-              URL.revokeObjectURL(url);
-            }}
+              })
+            }
           >
             <AppIcon icon={Download01Icon} className="size-3.5" />
             Export
@@ -409,13 +421,47 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1fr_410px]">
-        <div className="min-h-80 border-b-[3px] border-outline lg:border-r-[3px] lg:border-b-0">
+      <div
+        role="group"
+        aria-label="Builder view"
+        className="grid grid-cols-3 border-b-[3px] border-outline bg-panel lg:hidden"
+      >
+        {(["canvas", "chat", "settings"] as const).map((view) => (
+          <button
+            key={view}
+            type="button"
+            aria-pressed={mobileView === view}
+            onClick={() => {
+              setMobileView(view);
+              if (view !== "canvas") setRightTab(view);
+            }}
+            className={cn(
+              "h-11 text-sm font-extrabold capitalize outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset",
+              mobileView === view && "bg-lemon text-ink-dark"
+            )}
+          >
+            {view}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 lg:grid-cols-[1fr_410px]">
+        <div
+          className={cn(
+            "min-h-0 border-outline lg:block lg:border-r-[3px]",
+            mobileView !== "canvas" && "hidden"
+          )}
+        >
           <AgentCanvas />
         </div>
 
-        <div className="flex min-h-0 flex-col bg-panel">
-          <div className="border-b-[3px] border-outline px-3 py-2.5">
+        <div
+          className={cn(
+            "min-h-0 flex-col bg-panel lg:flex",
+            mobileView === "canvas" ? "hidden" : "flex"
+          )}
+        >
+          <div className="hidden border-b-[3px] border-outline px-3 py-2.5 lg:block">
             <Tabs
               value={rightTab}
               onValueChange={(val) => {
@@ -444,11 +490,10 @@ export function AgentBuilder({ agent }: { agent: AgentDto }) {
           </div>
 
           <div className="min-h-0 flex-1">
-            {rightTab === "chat" ? (
+            <div className={cn("h-full", rightTab !== "chat" && "hidden")}>
               <ChatPanel agent={agent} hasUnsavedChanges={isDirty} />
-            ) : (
-              <NodeSettingsPanel />
-            )}
+            </div>
+            {rightTab === "settings" && <NodeSettingsPanel />}
           </div>
         </div>
       </div>

@@ -15,9 +15,11 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  ExpressionErrorNote,
-  VariablePicker,
-} from "@/modules/builder/components/variable-picker";
+  SelectField,
+  TemplateField,
+  TextField,
+} from "@/modules/builder/components/setting-fields";
+import { ExpressionErrorNote } from "@/modules/builder/components/variable-picker";
 import type { FlowNode } from "@/modules/builder/lib/serialize";
 import { useCredentials } from "@/modules/credentials/hooks/use-credentials";
 import { useKnowledgeBases } from "@/modules/knowledge/hooks/use-knowledge";
@@ -29,6 +31,13 @@ import {
   sheetsNodeDataSchema,
   slackNodeDataSchema,
 } from "@/modules/workflows/lib/schema";
+
+function toOption(credential: { id: string; name: string; maskedHint: string }) {
+  return {
+    value: credential.id,
+    label: `${credential.name} (${credential.maskedHint})`,
+  };
+}
 
 export function AppNodeSettings({
   node,
@@ -50,50 +59,29 @@ export function AppNodeSettings({
 
     return (
       <div className="flex flex-col gap-3.5">
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Node name</Label>
-          <Input
-            value={data.label}
-            onChange={(e) => onChange({ label: e.target.value })}
-          />
-        </div>
+        <TextField
+          label="Node name"
+          value={data.label}
+          onChange={(label) => onChange({ label })}
+        />
 
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Knowledge base</Label>
-          <Select
-            value={data.kbId}
-            onValueChange={(val) => {
-              if (val) onChange({ kbId: val });
-            }}
-          >
-            <SelectTrigger size="sm" className="w-full text-xs">
-              <SelectValue placeholder="Choose a knowledge base" />
-            </SelectTrigger>
-            <SelectContent>
-              {kbs.map((kb) => (
-                <SelectItem key={kb.id} value={kb.id}>
-                  {kb.name} ({kb.documents.length} docs)
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <SelectField
+          label="Knowledge base"
+          value={data.kbId}
+          options={kbs.map((kb) => ({
+            value: kb.id,
+            label: `${kb.name} (${kb.documents.length} docs)`,
+          }))}
+          placeholder="Choose a knowledge base"
+          onChange={(kbId) => onChange({ kbId })}
+        />
 
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Query template</Label>
-          <Input
-            value={data.queryTemplate}
-            onChange={(e) => onChange({ queryTemplate: e.target.value })}
-            className="font-mono text-xs"
-          />
-          <VariablePicker
-            nodeId={node.id}
-            onInsert={(expr) =>
-              onChange({ queryTemplate: `${data.queryTemplate}${expr}` })
-            }
-          />
-          <ExpressionErrorNote value={data.queryTemplate} />
-        </div>
+        <TemplateField
+          label="Query template"
+          nodeId={node.id}
+          value={data.queryTemplate}
+          onChange={(queryTemplate) => onChange({ queryTemplate })}
+        />
 
         <div className="grid grid-cols-2 gap-2.5">
           <div className="flex flex-col gap-1">
@@ -141,33 +129,18 @@ export function AppNodeSettings({
 
     return (
       <div className="flex flex-col gap-3.5">
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Node name</Label>
-          <Input
-            value={data.label}
-            onChange={(e) => onChange({ label: e.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Slack credential</Label>
-          <Select
-            value={data.credentialId}
-            onValueChange={(val) => {
-              if (val) onChange({ credentialId: val });
-            }}
-          >
-            <SelectTrigger size="sm" className="w-full text-xs">
-              <SelectValue placeholder="Choose Slack credential" />
-            </SelectTrigger>
-            <SelectContent>
-              {slackCreds.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name} ({c.maskedHint})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <TextField
+          label="Node name"
+          value={data.label}
+          onChange={(label) => onChange({ label })}
+        />
+        <SelectField
+          label="Slack credential"
+          value={data.credentialId}
+          options={slackCreds.map(toOption)}
+          placeholder="Choose Slack credential"
+          onChange={(credentialId) => onChange({ credentialId })}
+        />
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs font-extrabold">Channel (for bot token)</Label>
           <Input
@@ -176,22 +149,13 @@ export function AppNodeSettings({
             placeholder="#general"
           />
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Message</Label>
-          <Textarea
-            rows={4}
-            value={data.messageTemplate}
-            onChange={(e) => onChange({ messageTemplate: e.target.value })}
-            className="font-mono text-xs"
-          />
-          <VariablePicker
-            nodeId={node.id}
-            onInsert={(expr) =>
-              onChange({ messageTemplate: `${data.messageTemplate}${expr}` })
-            }
-          />
-          <ExpressionErrorNote value={data.messageTemplate} />
-        </div>
+        <TemplateField
+          label="Message"
+          nodeId={node.id}
+          value={data.messageTemplate}
+          rows={4}
+          onChange={(messageTemplate) => onChange({ messageTemplate })}
+        />
       </div>
     );
   }
@@ -203,33 +167,18 @@ export function AppNodeSettings({
 
     return (
       <div className="flex flex-col gap-3.5">
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Node name</Label>
-          <Input
-            value={data.label}
-            onChange={(e) => onChange({ label: e.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">SMTP credential</Label>
-          <Select
-            value={data.credentialId}
-            onValueChange={(val) => {
-              if (val) onChange({ credentialId: val });
-            }}
-          >
-            <SelectTrigger size="sm" className="w-full text-xs">
-              <SelectValue placeholder="Choose SMTP credential" />
-            </SelectTrigger>
-            <SelectContent>
-              {smtpCreds.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name} ({c.maskedHint})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <TextField
+          label="Node name"
+          value={data.label}
+          onChange={(label) => onChange({ label })}
+        />
+        <SelectField
+          label="SMTP credential"
+          value={data.credentialId}
+          options={smtpCreds.map(toOption)}
+          placeholder="Choose SMTP credential"
+          onChange={(credentialId) => onChange({ credentialId })}
+        />
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs font-extrabold">To email</Label>
           <Input
@@ -295,21 +244,13 @@ export function AppNodeSettings({
             onChange={(e) => onChange({ subjectTemplate: e.target.value })}
           />
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Body</Label>
-          <Textarea
-            rows={4}
-            value={data.bodyTemplate}
-            onChange={(e) => onChange({ bodyTemplate: e.target.value })}
-            className="font-mono text-xs"
-          />
-          <VariablePicker
-            nodeId={node.id}
-            onInsert={(expr) =>
-              onChange({ bodyTemplate: `${data.bodyTemplate}${expr}` })
-            }
-          />
-        </div>
+        <TemplateField
+          label="Body"
+          nodeId={node.id}
+          value={data.bodyTemplate}
+          rows={4}
+          onChange={(bodyTemplate) => onChange({ bodyTemplate })}
+        />
       </div>
     );
   }
@@ -321,35 +262,18 @@ export function AppNodeSettings({
 
     return (
       <div className="flex flex-col gap-3.5">
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Node name</Label>
-          <Input
-            value={data.label}
-            onChange={(e) => onChange({ label: e.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">
-            Google Sheets credential
-          </Label>
-          <Select
-            value={data.credentialId}
-            onValueChange={(val) => {
-              if (val) onChange({ credentialId: val });
-            }}
-          >
-            <SelectTrigger size="sm" className="w-full text-xs">
-              <SelectValue placeholder="Choose Google Sheets credential" />
-            </SelectTrigger>
-            <SelectContent>
-              {sheetCreds.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name} ({c.maskedHint})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <TextField
+          label="Node name"
+          value={data.label}
+          onChange={(label) => onChange({ label })}
+        />
+        <SelectField
+          label="Google Sheets credential"
+          value={data.credentialId}
+          options={sheetCreds.map(toOption)}
+          placeholder="Choose Google Sheets credential"
+          onChange={(credentialId) => onChange({ credentialId })}
+        />
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs font-extrabold">Spreadsheet ID</Label>
           <Input
@@ -392,13 +316,11 @@ export function AppNodeSettings({
 
     return (
       <div className="flex flex-col gap-3.5">
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Node name</Label>
-          <Input
-            value={data.label}
-            onChange={(e) => onChange({ label: e.target.value })}
-          />
-        </div>
+        <TextField
+          label="Node name"
+          value={data.label}
+          onChange={(label) => onChange({ label })}
+        />
         <div className="grid grid-cols-3 gap-2">
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs font-extrabold">Method</Label>
@@ -440,47 +362,28 @@ export function AppNodeSettings({
         </div>
         <ExpressionErrorNote value={data.urlTemplate} />
 
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Auth credential</Label>
-          <Select
-            value={data.credentialId ?? "__none__"}
-            onValueChange={(val) =>
-              onChange({
-                credentialId: !val || val === "__none__" ? undefined : val,
-              })
-            }
-          >
-            <SelectTrigger size="sm" className="w-full text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">None</SelectItem>
-              {authCreds.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name} ({c.maskedHint})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <SelectField
+          label="Auth credential"
+          value={data.credentialId ?? "__none__"}
+          options={[
+            { value: "__none__", label: "None" },
+            ...authCreds.map(toOption),
+          ]}
+          onChange={(value) =>
+            onChange({
+              credentialId: value === "__none__" ? undefined : value,
+            })
+          }
+        />
 
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Body (for write methods)</Label>
-          <Textarea
-            rows={4}
-            value={data.bodyTemplate}
-            onChange={(e) => onChange({ bodyTemplate: e.target.value })}
-            placeholder='{"value": "{{ lastOutput }}"}'
-            className="font-mono text-xs"
-          />
-          <VariablePicker
-            nodeId={node.id}
-            onInsert={(expr) =>
-              onChange({ bodyTemplate: `${data.bodyTemplate}${expr}` })
-            }
-          />
-          <ExpressionErrorNote value={data.bodyTemplate} />
-        </div>
+        <TemplateField
+          label="Body (for write methods)"
+          nodeId={node.id}
+          value={data.bodyTemplate}
+          rows={4}
+          placeholder='{"value": "{{ lastOutput }}"}'
+          onChange={(bodyTemplate) => onChange({ bodyTemplate })}
+        />
       </div>
     );
   }
@@ -491,13 +394,11 @@ export function AppNodeSettings({
 
   return (
     <div className="flex flex-col gap-3.5">
-      <div className="flex flex-col gap-1.5">
-        <Label className="text-xs font-extrabold">Node name</Label>
-        <Input
+      <TextField
+          label="Node name"
           value={data.label}
-          onChange={(e) => onChange({ label: e.target.value })}
+          onChange={(label) => onChange({ label })}
         />
-      </div>
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs font-extrabold">List expression</Label>
         <Input

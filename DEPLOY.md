@@ -1,8 +1,6 @@
-# Deploying Songi to Vercel + Custom Domain
+# Deploying Songi
 
-This guide covers deploying **Songi** to **Vercel** with a **Neon PostgreSQL** production database, a dedicated **production GitHub OAuth app**, and your **custom domain**.
-
----
+Vercel for the app, Neon for Postgres, a separate GitHub OAuth app for production, and your own domain.
 
 ## 1. Create a Neon Production Database & Enable `pgvector`
 
@@ -21,21 +19,17 @@ DATABASE_URL="postgresql://..." pnpm prisma migrate deploy --config prisma7.conf
 >
 > `package.json` runs `prisma generate` automatically on `postinstall`, so Vercel generates the Prisma Client during `pnpm install`.
 
----
-
 ## 2. Create a Second GitHub OAuth App (Production)
 
 GitHub OAuth apps only allow a single callback URL, so keep your local OAuth app (`http://localhost:3000/api/auth/callback/github`) separate from production.
 
-1. Go to **GitHub -> Settings -> Developer settings -> OAuth Apps -> New OAuth App**.
+1. Go to **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**.
 2. Fill in:
    - **Application name:** `Songi` (or `Songi Production`)
    - **Homepage URL:** `https://your-domain.com`
    - **Authorization callback URL:** `https://your-domain.com/api/auth/callback/github`
 3. Generate a **Client Secret** and save both `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 4. Songi requests only `read:user` and `user:email` scopes.
-
----
 
 ## 3. Import the Project into Vercel
 
@@ -46,11 +40,9 @@ GitHub OAuth apps only allow a single callback URL, so keep your local OAuth app
    - **Build Command:** `pnpm build` (runs `next build`)
    - **Node.js Version:** `20.x` or `22.x`
 
----
-
 ## 4. Configure Production Environment Variables
 
-In **Vercel -> Project Settings -> Environment Variables**, generate fresh production secrets (never reuse development keys) and add the following scoped to **Production**:
+In **Vercel → Project Settings → Environment Variables**, generate fresh production secrets (never reuse development keys) and add the following scoped to **Production**:
 
 | Variable | Value |
 | --- | --- |
@@ -101,18 +93,14 @@ curl -fsS -H "Authorization: Bearer $CRON_SECRET" "https://your-domain.com/api/c
 
 Every call verifies `CRON_SECRET` with `crypto.timingSafeEqual` and advances due schedules atomically.
 
----
-
 ## 5. Attach Your Custom Domain & DNS Records
 
-1. In **Vercel -> Project Settings -> Domains**, click **Add** and enter your domain (e.g., `songi.yourdomain.com` or `yourdomain.com`).
+1. In **Vercel → Project Settings → Domains**, click **Add** and enter your domain (e.g., `songi.yourdomain.com` or `yourdomain.com`).
 2. Add the DNS records Vercel provides at your DNS registrar (Cloudflare, Namecheap, Route 53, etc.):
-   - **Apex domain (`yourdomain.com`):** `A` record `@` -> `76.76.21.21` (or Vercel-assigned Anycast IP).
-   - **Subdomain (`songi.yourdomain.com` or `www`):** `CNAME` record `songi` -> `cname.vercel-dns.com`.
+   - **Apex domain (`yourdomain.com`):** `A` record `@` → `76.76.21.21` (or Vercel-assigned Anycast IP).
+   - **Subdomain (`songi.yourdomain.com` or `www`):** `CNAME` record `songi` → `cname.vercel-dns.com`.
 3. Wait for SSL certificate provisioning to show **Valid Configuration** in Vercel.
 4. Confirm `BETTER_AUTH_URL` and your production GitHub OAuth callback URL match this exact domain (`https://...`), then trigger a **Redeploy** if you changed env vars after the initial build.
-
----
 
 ## 6. Pre-Launch Checklist
 

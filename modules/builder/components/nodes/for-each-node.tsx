@@ -49,7 +49,7 @@ export function ForEachNode({ id, data, selected }: NodeProps<FlowNode>) {
       </div>
 
       <div className="mt-2 flex gap-1">
-        <Badge variant="lemon" className="-rotate-2 text-[10px]">
+        <Badge variant="lemon" className="text-[10px]">
           cap {nodeData.maxItems}
         </Badge>
       </div>

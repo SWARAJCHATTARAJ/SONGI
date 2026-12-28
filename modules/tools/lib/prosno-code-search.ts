@@ -5,7 +5,7 @@ import {
   callExternalToolApi,
   type ExternalApiDeps,
 } from "./external-api";
-import { trimToolOutput } from "./trim";
+import { trimToolOutput } from "./safe-fetch";
 
 export const prosnoCodeSearchInputSchema = z.object({
   repo: z.string().trim().min(1, "Repository is required").max(200),

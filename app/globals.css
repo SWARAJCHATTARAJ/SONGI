@@ -215,6 +215,13 @@
   }
 }
 
+/* The minimap covers most of a phone-sized canvas. */
+@media (max-width: 767px) {
+  .react-flow__minimap {
+    display: none;
+  }
+}
+
 /* React Flow theme integration */
 .react-flow__controls {
   border: 2px solid var(--outline) !important;

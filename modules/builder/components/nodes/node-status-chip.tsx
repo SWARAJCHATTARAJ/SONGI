@@ -12,7 +12,7 @@ export function NodeStatusChip({ nodeId }: { nodeId: string }) {
   const entry = useCanvasStore((s) => s.latestNodeStatuses[nodeId]);
   const setInspectedNodeId = useCanvasStore((s) => s.setInspectedNodeId);
 
-  if (!entry) return null;
+  if (!entry || entry.status === "cancelled") return null;
 
   const isFailed = entry.status === "failed";
 

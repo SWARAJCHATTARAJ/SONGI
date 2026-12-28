@@ -6,7 +6,8 @@ import { Add01Icon, Upload01Icon } from "@hugeicons/core-free-icons";
 import { AgentFace } from "@/components/agent-face";
 import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { cn } from "cn";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -21,10 +22,12 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { AgentCard } from "@/modules/agents/components/agent-card";
+import { WorkspaceStats } from "@/modules/agents/components/workspace-stats";
 import { useAgents, useImportAgent } from "@/modules/agents/hooks/use-agents";
 import {
   previewImportedAgentJson,
@@ -64,6 +67,12 @@ export function AgentsPageContent() {
   const importAgent = useImportAgent();
   const [importPreview, setImportPreview] = useState<ImportPreviewResult | null>(
     null
+  );
+
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const visibleAgents = (agents ?? []).filter((agent) =>
+    `${agent.name} ${agent.description}`.toLowerCase().includes(query)
   );
 
   async function handleFileSelect(file: File | null) {
@@ -107,12 +116,17 @@ export function AgentsPageContent() {
             Your agents
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Build visual workflows, attach tools, and chat with your crew.
+            Build visual workflows, attach tools, and chat with your agents.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-control border-2 border-outline bg-card px-4 text-sm font-extrabold text-foreground shadow-hard-sm transition-transform hover:bg-lemon hover:text-ink-dark focus-within:ring-[3px] focus-within:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none">
+          <label
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              "cursor-pointer focus-within:ring-[3px] focus-within:ring-ring"
+            )}
+          >
             <AppIcon icon={Upload01Icon} className="size-4" />
             Import JSON
             <input
@@ -129,7 +143,7 @@ export function AgentsPageContent() {
 
           <Link
             href="/agents/new"
-            className="inline-flex h-10 items-center gap-2 rounded-control border-2 border-outline bg-lemon px-4 text-sm font-extrabold text-ink-dark shadow-hard-sm transition-transform hover:bg-lemon/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+            className={buttonVariants()}
           >
             <AppIcon icon={Add01Icon} className="size-4" />
             New agent
@@ -157,7 +171,7 @@ export function AgentsPageContent() {
           <EmptyContent>
             <Link
               href="/agents/new"
-              className="inline-flex h-10 items-center gap-2 rounded-control border-2 border-outline bg-lemon px-5 text-sm font-extrabold text-ink-dark shadow-hard-sm transition-transform hover:bg-lemon/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+              className={buttonVariants()}
             >
               <AppIcon icon={Add01Icon} className="size-4" />
               Make your first agent
@@ -165,11 +179,28 @@ export function AgentsPageContent() {
           </EmptyContent>
         </Empty>
       ) : (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {agents.map((agent) => (
-            <AgentCard key={agent.id} agent={agent} />
-          ))}
-        </div>
+        <>
+          <WorkspaceStats agents={agents.length} />
+          <Input
+            type="search"
+            aria-label="Search agents"
+            placeholder="Search agents..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="max-w-sm"
+          />
+          {visibleAgents.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No agents match “{search}”.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleAgents.map((agent) => (
+                <AgentCard key={agent.id} agent={agent} />
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       <Dialog

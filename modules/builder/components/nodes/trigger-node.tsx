@@ -50,7 +50,7 @@ export function TriggerNode({ id, data, selected }: NodeProps<FlowNode>) {
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <Badge
           variant="cream"
-          className="-rotate-2 border-ink-dark font-mono text-[10px] text-ink-dark"
+          className="border-ink-dark font-mono text-[10px] text-ink-dark"
         >
           {isSchedule ? nodeData.cronExpression : "POST JSON"}
         </Badge>

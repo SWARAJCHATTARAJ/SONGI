@@ -48,11 +48,6 @@ const KNOWN_LEGACY_MODELS = new Set([
   "meta/llama-3.3-70b-instruct",
 ]);
 
-export function getDefaultModelForProvider(_provider: LlmProvider): string {
-  void _provider;
-  return "default";
-}
-
 export function getFallbackModelsForProvider(
   provider: LlmProvider
 ): ModelOption[] {

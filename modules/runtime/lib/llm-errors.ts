@@ -110,6 +110,17 @@ export function classifyLlmError(error: unknown): ClassifiedLlmError {
   ).toLowerCase();
   const lowerMsg = rawMessage.toLowerCase();
 
+  if (lowerMsg.includes("tool calling") && lowerMsg.includes("not supported")) {
+    return {
+      code: "unknown",
+      status,
+      retryable: false,
+      userMessage:
+        "This model can't call tools. Pick another one in Settings, or remove the node's tools.",
+      rawMessage,
+    };
+  }
+
   if (
     status === 404 ||
     codeField.includes("model_not_found") ||

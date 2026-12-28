@@ -160,11 +160,10 @@ export async function POST(
       { status: 202 }
     );
   } catch (error) {
+    // Unauthenticated endpoint: log the detail, never return it to the caller.
+    console.error("Webhook handler failed", error);
     return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Webhook handler failed",
-      },
+      { error: "Webhook handler failed" },
       { status: 500 }
     );
   }

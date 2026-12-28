@@ -181,18 +181,39 @@ function readProviderEnv() {
   }
 }
 
-export function getEnvDefaultModel(provider: LlmProvider): string | undefined {
-  const env = readProviderEnv();
-  return provider === "groq" ? env.groqDefaultModel : env.nvidiaDefaultModel;
-}
-
 function buildFallbackModels(provider: LlmProvider): ListedModel[] {
   return STATIC_FALLBACK_MODELS[provider].map((m) => ({ ...m }));
 }
 
+// Providers list models in no fixed order, and some of them cannot call tools,
+// so automatic choices go by preference rather than by position.
+const PREFERRED_DEFAULT_MODELS = [
+  "openai/gpt-oss-120b",
+  "moonshotai/kimi-k3.1-pro",
+  "openai/gpt-oss-20b",
+];
+const PREFERRED_SMALL_MODELS = ["openai/gpt-oss-20b"];
+const NO_TOOL_CALLING_PATTERN = /(^|\/)(allam|groq\/compound|compound)/i;
+
+function firstListed(models: ListedModel[], ids: string[]): string | undefined {
+  return ids.find((id) => models.some((m) => m.id === id));
+}
+
+export function pickDefaultModel(models: ListedModel[]): string | null {
+  return (
+    firstListed(models, PREFERRED_DEFAULT_MODELS) ??
+    models.find((m) => !NO_TOOL_CALLING_PATTERN.test(m.id))?.id ??
+    models[0]?.id ??
+    null
+  );
+}
+
 export function pickSmallModel(models: ListedModel[]): string | null {
   if (models.length <= 1) return null;
+  const preferred = firstListed(models, PREFERRED_SMALL_MODELS);
+  if (preferred) return preferred;
   const smallMatch = models.find((m) =>
+    !NO_TOOL_CALLING_PATTERN.test(m.id) &&
     /(^|[-_/])(20b|8b|7b|9b|3b|mini|small|instant|flash|lite|nano)([-_/]|$)/i.test(
       m.id
     )
@@ -240,7 +261,7 @@ export async function listProviderModels(params: {
         provider,
         models: cached.models,
         source: "api",
-        defaultModelId: envDefault ?? cached.models[0]?.id ?? null,
+        defaultModelId: envDefault ?? pickDefaultModel(cached.models),
       };
     }
   }
@@ -320,7 +341,7 @@ export async function listProviderModels(params: {
         provider,
         models,
         source: "api",
-        defaultModelId: envDefault ?? models[0]?.id ?? null,
+        defaultModelId: envDefault ?? pickDefaultModel(models),
       };
     } finally {
       clearTimeout(timer);

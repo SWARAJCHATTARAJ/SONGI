@@ -83,11 +83,19 @@ export async function recordNodeRun(params: {
 
 export async function finalizeRunRecord(params: {
   runId: string;
-  status: "completed" | "failed" | "waiting_approval";
+  status: "completed" | "failed" | "waiting_approval" | "cancelled";
   output: unknown;
   error?: string;
   tokens?: number;
 }): Promise<void> {
+  // A node interrupted by the user did not fail.
+  if (params.status === "cancelled") {
+    await prisma.nodeRun.updateMany({
+      where: { runId: params.runId, status: "failed" },
+      data: { status: "cancelled", error: null },
+    });
+  }
+
   await prisma.run.update({
     where: { id: params.runId },
     data: {

@@ -10,7 +10,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useMounted } from "@/hooks/use-mounted";
 import {
@@ -28,6 +28,21 @@ import {
   useAgentRuns,
   useRerunWorkflow,
 } from "@/modules/agents/hooks/use-agents";
+
+const STATUS_FILTERS = [
+  { value: "all", label: "All statuses" },
+  { value: "completed", label: "Completed" },
+  { value: "failed", label: "Failed" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "running", label: "Running" },
+];
+
+const TRIGGER_FILTERS = [
+  { value: "all", label: "All triggers" },
+  { value: "chat", label: "Chat" },
+  { value: "webhook", label: "Webhook" },
+  { value: "schedule", label: "Schedule" },
+];
 
 export function RunsPageContent({ agentId }: { agentId: string }) {
   const mounted = useMounted();
@@ -81,7 +96,7 @@ export function RunsPageContent({ agentId }: { agentId: string }) {
         <div className="flex items-center gap-3">
           <Link
             href={`/agents/${agentId}/builder`}
-            className="inline-flex size-9 items-center justify-center rounded-control border-2 border-outline bg-card shadow-hard-sm transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+            className={buttonVariants({ variant: "outline", size: "icon" })}
             aria-label="Back to builder"
           >
             <AppIcon icon={ArrowLeft01Icon} className="size-4" />
@@ -98,6 +113,7 @@ export function RunsPageContent({ agentId }: { agentId: string }) {
 
         <div className="flex flex-wrap items-center gap-2">
           <Select
+            items={STATUS_FILTERS}
             value={statusFilter}
             onValueChange={(val) => {
               if (val) setStatusFilter(val);
@@ -107,14 +123,16 @@ export function RunsPageContent({ agentId }: { agentId: string }) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              <SelectItem value="completed">Completed</SelectItem>
-              <SelectItem value="failed">Failed</SelectItem>
-              <SelectItem value="running">Running</SelectItem>
+              {STATUS_FILTERS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
           <Select
+            items={TRIGGER_FILTERS}
             value={triggerFilter}
             onValueChange={(val) => {
               if (val) setTriggerFilter(val);
@@ -124,10 +142,11 @@ export function RunsPageContent({ agentId }: { agentId: string }) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All triggers</SelectItem>
-              <SelectItem value="chat">Chat</SelectItem>
-              <SelectItem value="webhook">Webhook</SelectItem>
-              <SelectItem value="schedule">Schedule</SelectItem>
+              {TRIGGER_FILTERS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -164,7 +183,9 @@ export function RunsPageContent({ agentId }: { agentId: string }) {
                         variant={
                           run.status === "failed"
                             ? "destructive"
-                            : run.status === "running"
+                            : run.status === "cancelled"
+                              ? "outline"
+                              : run.status === "running"
                               ? "lemon"
                               : "mint"
                         }
@@ -202,7 +223,9 @@ export function RunsPageContent({ agentId }: { agentId: string }) {
                         variant={
                           activeRun.status === "failed"
                             ? "destructive"
-                            : activeRun.status === "running"
+                            : activeRun.status === "cancelled"
+                              ? "outline"
+                              : activeRun.status === "running"
                               ? "lemon"
                               : "mint"
                         }

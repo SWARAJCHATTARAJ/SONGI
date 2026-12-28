@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import type { Prisma } from "@/lib/generated/prisma/client";
+import { toJsonValue } from "@/lib/json";
 import { parseAgentRecord } from "@/modules/agents/lib/serializers";
 import type { AgentStreamEvent } from "@/modules/playground/lib/stream-client";
 import { classifyLlmError } from "@/modules/runtime/lib/llm-errors";
@@ -19,10 +19,6 @@ export const maxDuration = 60;
 
 function formatSse(event: AgentStreamEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
-}
-
-function toJsonValue(value: unknown): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
 export async function POST(
@@ -186,8 +182,14 @@ export async function POST(
 
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
+        // The browser may have gone away (Stop, closed tab); sending is then a no-op.
         const send = (event: AgentStreamEvent) => {
-          controller.enqueue(encoder.encode(formatSse(event)));
+          if (request.signal.aborted) return;
+          try {
+            controller.enqueue(encoder.encode(formatSse(event)));
+          } catch {
+            // stream already closed
+          }
         };
 
         send({ type: "meta", conversationId: activeConversationId });
@@ -203,6 +205,7 @@ export async function POST(
             threadId,
             resume: isResume ? bodyData.resume : undefined,
             emit: (ev) => send(ev),
+            signal: request.signal,
           });
 
           const validatedToolEvents = toolEventsSchema.parse(result.toolEvents);
@@ -284,7 +287,11 @@ export async function POST(
             retryAfterSeconds: classified.retryAfterSeconds,
           });
         } finally {
-          controller.close();
+          try {
+            controller.close();
+          } catch {
+            // already closed by the client
+          }
         }
       },
     });

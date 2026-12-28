@@ -74,7 +74,7 @@ function ActionNodeShell({
       </div>
 
       <div className="mt-2.5 flex flex-wrap gap-1">
-        <Badge variant="outline" className="-rotate-2 font-mono text-[10px]">
+        <Badge variant="outline" className="font-mono text-[10px]">
           {badgeText}
         </Badge>
       </div>

@@ -14,6 +14,13 @@ import {
   type FlowEdge,
   type FlowNode,
 } from "@/modules/builder/lib/serialize";
+import { autoLayout } from "@/modules/builder/lib/auto-layout";
+import {
+  emptyHistory,
+  record,
+  step,
+  type History,
+} from "@/modules/builder/lib/history";
 import { modelToolTestKey } from "@/modules/builder/lib/models";
 import type { LlmProvider } from "@/modules/workflows/lib/schema";
 import {
@@ -50,6 +57,11 @@ type CanvasStoreState = {
   inspectedNodeId: string | null;
   toolTestResults: Record<string, "passed" | "failed">;
   toolTestHydrated: boolean;
+  history: History<Snapshot>;
+  layoutVersion: number;
+  undo: () => void;
+  redo: () => void;
+  tidy: () => void;
   initFromCanvas: (agentId: string, canvas: CanvasState) => void;
   onNodesChange: (changes: NodeChangeset<FlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
@@ -73,6 +85,29 @@ type CanvasStoreState = {
     runFaceState?: AgentFaceState;
   }) => void;
 };
+
+type Snapshot = { nodes: FlowNode[]; edges: FlowEdge[] };
+
+/** History entry for the state about to be replaced. */
+function remember(state: CanvasStoreState, tag: string): History<Snapshot> {
+  return record(state.history, { nodes: state.nodes, edges: state.edges }, tag);
+}
+
+function travel(state: CanvasStoreState, direction: "undo" | "redo") {
+  const result = step(
+    state.history,
+    { nodes: state.nodes, edges: state.edges },
+    direction
+  );
+  if (!result) return {};
+  const stillThere = result.value.nodes.some((n) => n.id === state.selectedNodeId);
+  return {
+    ...result.value,
+    history: result.history,
+    selectedNodeId: stillThere ? state.selectedNodeId : null,
+    isDirty: true,
+  };
+}
 
 function createNodeId(type: string): string {
   return `${type}-${Date.now().toString(36)}-${Math.random()
@@ -159,6 +194,18 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
   inspectedNodeId: null,
   toolTestResults: {},
   toolTestHydrated: false,
+  history: emptyHistory<Snapshot>(),
+  layoutVersion: 0,
+
+  undo: () => set((state) => travel(state, "undo")),
+  redo: () => set((state) => travel(state, "redo")),
+  tidy: () =>
+    set((state) => ({
+      history: remember(state, "tidy"),
+      nodes: autoLayout(state.nodes, state.edges),
+      layoutVersion: state.layoutVersion + 1,
+      isDirty: true,
+    })),
 
   initFromCanvas: (agentId, canvas) => {
     const flow = canvasStateToFlow(canvas);
@@ -175,6 +222,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
       activeNodeId: null,
       runFaceState: "idle",
       inspectedNodeId: null,
+      history: emptyHistory<Snapshot>(),
     });
   },
 
@@ -182,7 +230,14 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const hasMeaningfulChange = changes
       .toArray()
       .some((c) => c.type !== "select" && c.type !== "dimensions");
+    const kinds = changes.toArray().map((c) => c.type);
+    const tag = kinds.includes("remove")
+      ? "remove"
+      : kinds.includes("position")
+        ? "move"
+        : null;
     set((state) => ({
+      history: tag ? remember(state, tag) : state.history,
       nodes: changes.applyTo(state.nodes),
       isDirty: hasMeaningfulChange ? true : state.isDirty,
     }));
@@ -192,7 +247,9 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     const hasMeaningfulChange = changes
       .toArray()
       .some((c) => c.type !== "select");
+    const removes = changes.toArray().some((c) => c.type === "remove");
     set((state) => ({
+      history: removes ? remember(state, "remove") : state.history,
       edges: changes.applyTo(state.edges),
       isDirty: hasMeaningfulChange ? true : state.isDirty,
     }));
@@ -203,6 +260,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
       const sourceNode = state.nodes.find((n) => n.id === connection.source);
       const label = resolveEdgeLabel(sourceNode, connection.sourceHandle);
       return {
+        history: remember(state, "connect"),
         edges: addEdge(
           {
             ...connection,
@@ -234,6 +292,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
     };
 
     set({
+      history: remember(get(), `add-${id}`),
       nodes: [...nodes, newNode],
       selectedNodeId: id,
       isDirty: true,
@@ -242,6 +301,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
 
   deleteNode: (nodeId) => {
     set((state) => ({
+      history: remember(state, "remove"),
       nodes: state.nodes.filter((n) => n.id !== nodeId),
       edges: state.edges.filter(
         (e) => e.source !== nodeId && e.target !== nodeId
@@ -254,6 +314,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => ({
 
   updateNodeData: (nodeId, patch) => {
     set((state) => ({
+      history: remember(state, `edit-${nodeId}-${Object.keys(patch).join()}`),
       nodes: state.nodes.map((node) =>
         node.id === nodeId
           ? { ...node, data: { ...node.data, ...patch } }

@@ -129,6 +129,21 @@ export function buildAgentExportPayload(agent: {
   };
 }
 
+export function downloadAgentExport(
+  agent: Parameters<typeof buildAgentExportPayload>[0]
+) {
+  const json = JSON.stringify(buildAgentExportPayload(agent), null, 2);
+  const url = URL.createObjectURL(
+    new Blob([json], { type: "application/json" })
+  );
+  const slug = agent.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "agent";
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${slug}.songi.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export type ImportPreviewResult =
   | {
       valid: true;

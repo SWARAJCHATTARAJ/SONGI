@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AgentFace } from "@/components/agent-face";
 import { Skeleton } from "@/components/ui/skeleton";
+import { buttonVariants } from "@/components/ui/button";
 import { useAgent } from "@/modules/agents/hooks/use-agents";
 import { AgentBuilder } from "@/modules/builder/components/agent-builder";
 
@@ -33,7 +34,7 @@ export function BuilderPageContent({ agentId }: { agentId: string }) {
         </p>
         <Link
           href="/agents"
-          className="inline-flex h-9 items-center justify-center rounded-control border-2 border-outline bg-lemon px-4 text-xs font-extrabold text-ink-dark shadow-hard-sm transition-transform active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+          className={buttonVariants()}
         >
           Back to agents
         </Link>

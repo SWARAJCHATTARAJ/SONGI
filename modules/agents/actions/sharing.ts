@@ -1,12 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { z } from "zod";
-import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { fail, type ActionResult } from "@/lib/action-result";
+import { toJsonValue } from "@/lib/json";
+import { withUser } from "@/lib/session";
 import type { Prisma } from "@/lib/generated/prisma/client";
-import type { ActionResult } from "@/modules/agents/actions";
 import {
   agentExportSchema,
   stripCredentialsFromCanvas,
@@ -22,17 +22,6 @@ import {
   agentDefinitionSchema,
   canvasStateSchema,
 } from "@/modules/workflows/lib/schema";
-
-async function getSessionUserId(): Promise<string | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  return session?.user?.id ?? null;
-}
-
-function toJsonValue(value: unknown): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
-}
 
 export type AgentVersionDto = {
   id: string;
@@ -50,36 +39,23 @@ const publishInputSchema = z.object({
 export async function publishAgentAction(
   rawInput: unknown
 ): Promise<ActionResult<{ agent: AgentDto; version: AgentVersionDto }>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Failed to publish.", async (userId) => {
     const parsed = publishInputSchema.safeParse(rawInput);
     if (!parsed.success) {
-      return {
-        ok: false,
-        error: parsed.error.issues[0]?.message ?? "Invalid publish input.",
-        code: "VALIDATION",
-      };
+      return fail("VALIDATION", parsed.error.issues[0]?.message ?? "Invalid publish input.");
     }
 
     const existing = await prisma.agent.findFirst({
       where: { id: parsed.data.agentId, userId },
     });
     if (!existing) {
-      return { ok: false, error: "Agent not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Agent not found");
     }
 
     const parsedAgent = parseAgentRecord(existing);
     const validation = validateCanvasGraph(parsedAgent.canvas);
     if (!validation.valid) {
-      return {
-        ok: false,
-        error: `Fix workflow errors before publishing: ${validation.errors.join(" ")}`,
-        code: "VALIDATION",
-      };
+      return fail("VALIDATION", `Fix workflow errors before publishing: ${validation.errors.join(" ")}`);
     }
 
     const latestVersion = await prisma.agentVersion.findFirst({
@@ -128,30 +104,19 @@ export async function publishAgentAction(
         },
       },
     };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : "Failed to publish.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function listAgentVersionsAction(
   agentId: string
 ): Promise<ActionResult<AgentVersionDto[]>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not load versions.", async (userId) => {
     const agent = await prisma.agent.findFirst({
       where: { id: agentId, userId },
       select: { id: true },
     });
     if (!agent) {
-      return { ok: false, error: "Agent not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Agent not found");
     }
 
     const versions = await prisma.agentVersion.findMany({
@@ -177,37 +142,26 @@ export async function listAgentVersionsAction(
         createdAt: v.createdAt.toISOString(),
       })),
     };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : "Could not load versions.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function restoreAgentVersionAction(rawInput: {
   agentId: string;
   versionId: string;
 }): Promise<ActionResult<AgentDto>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not restore version.", async (userId) => {
     const agent = await prisma.agent.findFirst({
       where: { id: rawInput.agentId, userId },
     });
     if (!agent) {
-      return { ok: false, error: "Agent not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Agent not found");
     }
 
     const version = await prisma.agentVersion.findFirst({
       where: { id: rawInput.versionId, agentId: agent.id },
     });
     if (!version) {
-      return { ok: false, error: "Version not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Version not found");
     }
 
     const restoredCanvas = canvasStateSchema.parse(version.canvas);
@@ -225,29 +179,18 @@ export async function restoreAgentVersionAction(rawInput: {
 
     revalidatePath(`/agents/${agent.id}/builder`);
     return { ok: true, data: parseAgentRecord(updated) };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : "Could not restore version.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function duplicateAgentAction(
   agentId: string
 ): Promise<ActionResult<AgentDto>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not duplicate agent.", async (userId) => {
     const existing = await prisma.agent.findFirst({
       where: { id: agentId, userId },
     });
     if (!existing) {
-      return { ok: false, error: "Agent not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Agent not found");
     }
 
     const copy = await prisma.agent.create({
@@ -266,32 +209,16 @@ export async function duplicateAgentAction(
 
     revalidatePath("/agents");
     return { ok: true, data: parseAgentRecord(copy) };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Could not duplicate agent.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function importAgentAction(
   rawPayload: unknown
 ): Promise<ActionResult<AgentDto>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not import agent.", async (userId) => {
     const parsed = agentExportSchema.safeParse(rawPayload);
     if (!parsed.success) {
-      return {
-        ok: false,
-        error: parsed.error.issues[0]?.message ?? "Invalid export file.",
-        code: "VALIDATION",
-      };
+      return fail("VALIDATION", parsed.error.issues[0]?.message ?? "Invalid export file.");
     }
 
     const { canvas } = stripCredentialsFromCanvas(parsed.data.canvas);
@@ -331,25 +258,14 @@ export async function importAgentAction(
 
     revalidatePath("/agents");
     return { ok: true, data: parseAgentRecord(created) };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : "Could not import agent.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function clearConversationMemoryAction(rawInput: {
   agentId: string;
   conversationId: string;
 }): Promise<ActionResult<{ cleared: true }>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not clear memory.", async (userId) => {
     const conv = await prisma.conversation.findFirst({
       where: {
         id: rawInput.conversationId,
@@ -359,7 +275,7 @@ export async function clearConversationMemoryAction(rawInput: {
       select: { id: true },
     });
     if (!conv) {
-      return { ok: false, error: "Conversation not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Conversation not found");
     }
 
     await prisma.$transaction([
@@ -370,11 +286,5 @@ export async function clearConversationMemoryAction(rawInput: {
 
     revalidatePath(`/agents/${rawInput.agentId}/builder`);
     return { ok: true, data: { cleared: true } };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : "Could not clear memory.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }

@@ -111,7 +111,6 @@ export const routerRouteSchema = z.object({
   label: z.string().trim().min(1).max(40),
   condition: z.string().trim().default(""),
 });
-export type RouterRoute = z.infer<typeof routerRouteSchema>;
 
 export const routerNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Router"),
@@ -144,7 +143,6 @@ export const supervisorNodeDataSchema = z.object({
     ),
   maxSteps: z.number().int().min(1).max(15).default(5),
 });
-export type SupervisorNodeData = z.infer<typeof supervisorNodeDataSchema>;
 
 export const mergeNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Merge"),
@@ -155,14 +153,12 @@ export const mergeNodeDataSchema = z.object({
     .string()
     .default("Combine the outputs from all branches into one clear answer."),
 });
-export type MergeNodeData = z.infer<typeof mergeNodeDataSchema>;
 
 export const loopNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Loop"),
   maxIterations: z.number().int().min(1).max(10).default(3),
   exitCondition: z.string().trim().default(""),
 });
-export type LoopNodeData = z.infer<typeof loopNodeDataSchema>;
 
 export const toolNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Tool"),
@@ -174,7 +170,6 @@ export const toolNodeDataSchema = z.object({
   retryBackoffMs: z.number().int().min(100).max(10000).optional(),
   timeoutMs: z.number().int().min(1000).max(120000).optional(),
 });
-export type ToolNodeData = z.infer<typeof toolNodeDataSchema>;
 
 export const approvalNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Approval"),
@@ -185,7 +180,6 @@ export const approvalNodeDataSchema = z.object({
     .max(500)
     .default("Approve continuing this workflow?"),
 });
-export type ApprovalNodeData = z.infer<typeof approvalNodeDataSchema>;
 
 export const knowledgeNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Knowledge"),
@@ -196,7 +190,6 @@ export const knowledgeNodeDataSchema = z.object({
   retryCount: z.number().int().min(0).max(3).optional(),
   retryBackoffMs: z.number().int().min(100).max(10000).optional(),
 });
-export type KnowledgeNodeData = z.infer<typeof knowledgeNodeDataSchema>;
 
 export const slackNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Slack"),
@@ -249,7 +242,6 @@ export const forEachNodeDataSchema = z.object({
   listExpression: z.string().default("{{ trigger.payload.items }}"),
   maxItems: z.number().int().min(1).max(50).default(20),
 });
-export type ForEachNodeData = z.infer<typeof forEachNodeDataSchema>;
 
 export const startCanvasNodeSchema = z.object({
   id: z.string().min(1),

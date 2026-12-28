@@ -46,6 +46,8 @@ import {
 import { agentQueryKeys } from "@/modules/agents/lib/query-keys";
 import type { AgentDto, MessageDto } from "@/modules/agents/lib/serializers";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
+import { CopyButton } from "@/modules/playground/components/copy-button";
+import { Markdown } from "@/modules/playground/components/markdown";
 import {
   RunHttpError,
   streamAgentRun,
@@ -116,7 +118,7 @@ function ToolEventsTrace({ events }: { events: ToolEvent[] }) {
                     ? "lemon"
                     : "mint"
               }
-              className="h-5 -rotate-2 px-2 text-[10px]"
+              className="h-5 px-2 text-[10px]"
             >
               {ev.status === "error"
                 ? "Failed"
@@ -170,13 +172,13 @@ function NodeSegmentsList({
           <div key={`${seg.nodeId}-${idx}`} className="flex flex-col gap-1">
             <Badge
               variant="tangerine"
-              className="-rotate-1 self-start text-[10px]"
+              className="self-start text-[10px]"
             >
               {seg.nodeName}
             </Badge>
             <Bubble variant="cream" align="start">
-              <BubbleContent className="whitespace-pre-wrap">
-                {seg.content}
+              <BubbleContent>
+                <Markdown>{seg.content}</Markdown>
               </BubbleContent>
             </Bubble>
           </div>
@@ -187,8 +189,8 @@ function NodeSegmentsList({
 
   return (
     <Bubble variant="cream" align="start">
-      <BubbleContent className="whitespace-pre-wrap">
-        {fallbackContent}
+      <BubbleContent>
+        <Markdown>{fallbackContent}</Markdown>
       </BubbleContent>
     </Bubble>
   );
@@ -285,6 +287,8 @@ export function ChatPanel({
     });
   }
 
+  const abortRef = useRef<AbortController | null>(null);
+
   async function executeStream(opts: {
     message?: string;
     conversationId?: string;
@@ -316,6 +320,8 @@ export function ChatPanel({
 
     let sawError = false;
     let sawInterrupt = false;
+    const abortController = new AbortController();
+    abortRef.current = abortController;
 
     try {
       await streamAgentRun({
@@ -323,6 +329,7 @@ export function ChatPanel({
         message: opts.message,
         conversationId: opts.conversationId,
         resume: opts.resume,
+        signal: abortController.signal,
         onEvent: (event) => {
           if (event.type === "meta") {
             setSelectedConversationId(event.conversationId);
@@ -366,6 +373,7 @@ export function ChatPanel({
         },
       });
     } catch (error) {
+      if (abortController.signal.aborted) return;
       sawError = true;
       if (error instanceof RunHttpError && error.status === 429) {
         setRateLimitNotice(error.message);
@@ -541,7 +549,7 @@ export function ChatPanel({
                 {agent.name}
               </p>
               <p className="text-xs text-muted-foreground">
-                {agent.welcomeMessage || "Send a message to test your friend."}
+                {agent.welcomeMessage || "Send a message to test this agent."}
               </p>
             </div>
             {agent.starterPrompts.length > 0 && (
@@ -584,10 +592,13 @@ export function ChatPanel({
                       </BubbleContent>
                     </Bubble>
                   ) : (
-                    <NodeSegmentsList
-                      segments={msg.metadata?.nodeSegments}
-                      fallbackContent={msg.content}
-                    />
+                    <>
+                      <NodeSegmentsList
+                        segments={msg.metadata?.nodeSegments}
+                        fallbackContent={msg.content}
+                      />
+                      <CopyButton text={msg.content} />
+                    </>
                   )}
                 </MessageContent>
               </Message>
@@ -750,6 +761,16 @@ export function ChatPanel({
             disabled={isStreaming || Boolean(displayedApproval)}
             className="min-h-11 resize-none text-sm"
           />
+          {isStreaming && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onClick={() => abortRef.current?.abort()}
+            >
+              Stop
+            </Button>
+          )}
           <Button
             type="submit"
             variant="tangerine"

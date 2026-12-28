@@ -12,9 +12,10 @@ import {
   type EdgeTypes,
   type IsValidConnection,
   type NodeTypes,
+  type ReactFlowInstance,
 } from "@xyflow/react";
 import { useTheme } from "next-themes";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useMounted } from "@/hooks/use-mounted";
 import {
   EmailNode,
@@ -35,7 +36,8 @@ import { SupervisorNode } from "@/modules/builder/components/nodes/supervisor-no
 import { ToolNode } from "@/modules/builder/components/nodes/tool-node";
 import { TriggerNode } from "@/modules/builder/components/nodes/trigger-node";
 import { SongiEdge } from "@/modules/builder/components/songi-edge";
-import type { FlowEdge } from "@/modules/builder/lib/serialize";
+import { CanvasToolbar } from "@/modules/builder/components/canvas-toolbar";
+import type { FlowEdge, FlowNode } from "@/modules/builder/lib/serialize";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 
 const nodeTypes: NodeTypes = {
@@ -70,6 +72,18 @@ export function AgentCanvas() {
   const onEdgesChange = useCanvasStore((s) => s.onEdgesChange);
   const onConnect = useCanvasStore((s) => s.onConnect);
   const selectNode = useCanvasStore((s) => s.selectNode);
+
+  const layoutVersion = useCanvasStore((s) => s.layoutVersion);
+  const flowRef = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
+
+  useEffect(() => {
+    if (layoutVersion === 0) return;
+    // Wait one frame so React Flow has the new positions.
+    const frame = requestAnimationFrame(() => {
+      void flowRef.current?.fitView({ duration: 300 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [layoutVersion]);
 
   const isValidConnection = useCallback<IsValidConnection<FlowEdge>>(
     (edgeOrConnection) => {
@@ -148,6 +162,9 @@ export function AgentCanvas() {
         onNodeClick={(_, node) => selectNode(node.id)}
         onPaneClick={() => selectNode(null)}
         forceColorMode={mounted && resolvedTheme === "light" ? "light" : "dark"}
+        onInit={(instance) => {
+          flowRef.current = instance;
+        }}
         fitView
         deleteKeyCode={["Backspace", "Delete"]}
       >
@@ -158,6 +175,7 @@ export function AgentCanvas() {
           color="var(--dot-grid)"
         />
         <Controls />
+        <CanvasToolbar />
         <MiniMap
           zoomable
           pannable

@@ -2,7 +2,7 @@ import {
   type DnsLookupFn,
   type fetchWithTimeout,
   safeFetchWithRedirects,
-} from "./trim";
+} from "./safe-fetch";
 
 export const EXTERNAL_TOOL_TIMEOUT_MS = 25_000;
 

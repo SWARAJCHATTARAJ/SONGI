@@ -102,11 +102,16 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
       )}
 
       {toolWarning && (
-        <div className="mt-2 flex items-center gap-1.5 rounded-control border-2 border-ink-dark bg-lemon px-2 py-1 text-[10px] font-bold text-ink-dark">
+        <div
+          className={cn(
+            "mt-2 flex items-center gap-1.5 rounded-control border-2 border-ink-dark px-2 py-1 text-[10px] font-bold text-ink-dark",
+            toolTestStatus === "failed" ? "bg-lemon" : "border-dashed bg-cream/70"
+          )}
+        >
           <AppIcon icon={AlertCircleIcon} className="size-3 shrink-0" />
           {toolTestStatus === "failed"
             ? "Tool calling test failed"
-            : "Tool calling not verified"}
+            : "Tool calling not tested yet"}
         </div>
       )}
 
@@ -123,10 +128,7 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
             <Badge
               key={`${t.toolId}-${index}`}
               variant="cream"
-              className={cn(
-                "border-ink-dark text-[10px] text-ink-dark",
-                index % 2 === 0 ? "-rotate-3" : "rotate-2"
-              )}
+              className="border-ink-dark text-[10px] text-ink-dark"
             >
               {t.toolId === "custom_http" && typeof t.config?.name === "string"
                 ? t.config.name
@@ -137,7 +139,7 @@ export function AgentNode({ id, data, selected }: NodeProps<FlowNode>) {
         {nodeData.tools.length > 4 && (
           <Badge
             variant="lemon"
-            className="rotate-2 border-ink-dark text-[10px] text-ink-dark"
+            className="border-ink-dark text-[10px] text-ink-dark"
           >
             +{nodeData.tools.length - 4}
           </Badge>

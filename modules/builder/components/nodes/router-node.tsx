@@ -49,7 +49,7 @@ export function RouterNode({ id, data, selected }: NodeProps<FlowNode>) {
             </p>
           </div>
         </div>
-        <Badge variant="lemon" className="-rotate-2 text-[10px]">
+        <Badge variant="lemon" className="text-[10px]">
           max {nodeData.maxIterations}x
         </Badge>
       </div>

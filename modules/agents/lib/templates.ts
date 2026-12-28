@@ -1,6 +1,19 @@
-import type { AgentDefinition } from "./definition";
-import { defaultDefinition } from "./definition";
-import type { CanvasState } from "@/modules/workflows/lib/schema";
+import {
+  agentDefinitionSchema,
+  type AgentDefinition,
+  type CanvasState,
+} from "@/modules/workflows/lib/schema";
+
+function defaultDefinition(): AgentDefinition {
+  return agentDefinitionSchema.parse({
+    schemaVersion: 1,
+    instructions: "You are a helpful assistant.",
+    model: { provider: "groq", modelId: "default" },
+    tools: [],
+    memory: { enabled: false },
+    limits: { maxToolCalls: 5, timeoutMs: 60000 },
+  });
+}
 
 export type AgentTemplate = {
   id: string;
@@ -170,7 +183,7 @@ export const templates: AgentTemplate[] = [
     name: "Research and write",
     description: "Three agents in sequence: researcher, writer, and reviewer.",
     icon: "face",
-    welcomeMessage: "Give me a topic and our 3-agent crew will research, draft, and polish it.",
+    welcomeMessage: "Give me a topic and three agents will research, draft, and polish it.",
     starterPrompts: [
       "Write a concise brief on electric aviation",
       "Research and draft a summary on Postgres vector search",
@@ -281,13 +294,13 @@ export const templates: AgentTemplate[] = [
         {
           id: "start-1",
           type: "start",
-          position: { x: 40, y: 220 },
+          position: { x: 40, y: 290 },
           data: { label: "Start" },
         },
         {
           id: "router-1",
           type: "router",
-          position: { x: 250, y: 180 },
+          position: { x: 250, y: 250 },
           data: {
             label: "Triage Router",
             mode: "rule",
@@ -312,7 +325,7 @@ export const templates: AgentTemplate[] = [
         {
           id: "agent-billing",
           type: "agent",
-          position: { x: 600, y: 40 },
+          position: { x: 640, y: 0 },
           data: {
             label: "Billing Specialist",
             instructions:
@@ -329,7 +342,7 @@ export const templates: AgentTemplate[] = [
         {
           id: "agent-tech",
           type: "agent",
-          position: { x: 600, y: 210 },
+          position: { x: 640, y: 270 },
           data: {
             label: "Tech Specialist",
             instructions:
@@ -345,7 +358,7 @@ export const templates: AgentTemplate[] = [
         {
           id: "agent-general",
           type: "agent",
-          position: { x: 600, y: 380 },
+          position: { x: 640, y: 540 },
           data: {
             label: "General Support",
             instructions:
@@ -362,7 +375,7 @@ export const templates: AgentTemplate[] = [
         {
           id: "end-1",
           type: "end",
-          position: { x: 960, y: 220 },
+          position: { x: 1040, y: 290 },
           data: { label: "End" },
         },
       ],

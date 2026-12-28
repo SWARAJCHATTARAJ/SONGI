@@ -1,7 +1,7 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_ROUTES = new Set(["/login"]);
+const PUBLIC_ROUTES = new Set(["/", "/login", "/opengraph-image", "/manifest.webmanifest"]);
 const PUBLIC_API_PREFIXES = ["/api/auth", "/api/hooks", "/api/cron"];
 
 const SECURITY_HEADERS: Record<string, string> = {

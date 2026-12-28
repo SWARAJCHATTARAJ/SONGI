@@ -17,9 +17,16 @@ const jetbrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains-mono",
 });
 
+const title = "songi — visual multi-agent builder";
+const description =
+  "Build, wire, and test multi-agent AI workflows on a visual canvas with live streaming, tools, knowledge and human approval.";
+
 export const metadata: Metadata = {
-  title: "songi — agent builder",
-  description: "Build, wire, and test friendly agents with a visual canvas.",
+  metadataBase: new URL(process.env.BETTER_AUTH_URL || "http://localhost:3000"),
+  title,
+  description,
+  openGraph: { title, description, siteName: "songi", type: "website" },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

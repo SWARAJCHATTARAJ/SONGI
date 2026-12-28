@@ -21,7 +21,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -53,7 +53,7 @@ import {
   useDuplicateAgent,
   useUpdateAgentMetadata,
 } from "@/modules/agents/hooks/use-agents";
-import { buildAgentExportPayload } from "@/modules/agents/lib/export-import";
+import { downloadAgentExport } from "@/modules/agents/lib/export-import";
 import type { AgentDto } from "@/modules/agents/lib/serializers";
 import { PROVIDER_LABELS } from "@/modules/builder/lib/models";
 
@@ -74,9 +74,16 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
   const [description, setDescription] = useState(agent.description);
 
   const tone = getAgentTone(agent.id);
-  const toolCount = agent.draftDefinition.tools.length;
-  const providerLabel = PROVIDER_LABELS[agent.draftDefinition.model.provider];
-  const modelLabel = agent.draftDefinition.model.modelId;
+  // The canvas is what runs, so summarise its agent nodes, not the legacy
+  // single-agent definition.
+  const agentNodes = agent.canvas.nodes.filter((node) => node.type === "agent");
+  const toolCount = new Set(
+    agentNodes.flatMap((node) => node.data.tools.map((t) => t.toolId))
+  ).size;
+  const primaryModel = agentNodes[0]?.data ?? agent.draftDefinition.model;
+  const providerLabel = PROVIDER_LABELS[primaryModel.provider];
+  const modelLabel =
+    primaryModel.modelId === "default" ? "auto model" : primaryModel.modelId;
 
   async function handleUpdate(e: React.FormEvent) {
     e.preventDefault();
@@ -107,19 +114,6 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
         type: "error",
       });
     }
-  }
-
-  function handleExport() {
-    const payload = buildAgentExportPayload(agent);
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${agent.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "agent"}.songi.json`;
-    a.click();
-    URL.revokeObjectURL(url);
   }
 
   return (
@@ -153,7 +147,7 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Badge
               variant="cream"
-              className="-rotate-2 border-ink-dark text-ink-dark"
+              className="border-ink-dark text-ink-dark"
             >
               {providerLabel}
             </Badge>
@@ -166,7 +160,7 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
               >
                 <Badge
                   variant="cream"
-                  className="max-w-44 min-w-0 rotate-2 border-ink-dark text-ink-dark"
+                  className="max-w-44 min-w-0 border-ink-dark text-ink-dark"
                 >
                   <span className="block truncate">{modelLabel}</span>
                 </Badge>
@@ -178,14 +172,14 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
 
             <Badge
               variant="cream"
-              className="-rotate-1 border-ink-dark text-ink-dark"
+              className="border-ink-dark text-ink-dark"
             >
               {toolCount} {toolCount === 1 ? "tool" : "tools"}
             </Badge>
 
             <Badge
               variant="cream"
-              className="rotate-1 border-ink-dark text-ink-dark"
+              className="border-ink-dark text-ink-dark"
             >
               {agent.canvas.nodes.length} nodes
             </Badge>
@@ -228,7 +222,7 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
                 render={
                   <button
                     type="button"
-                    onClick={handleExport}
+                    onClick={() => downloadAgentExport(agent)}
                     aria-label="Export agent JSON"
                     className="flex size-9 items-center justify-center rounded-control border-2 border-ink-dark bg-cream text-ink-dark transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                   />
@@ -278,7 +272,10 @@ export function AgentCard({ agent }: { agent: AgentDto }) {
 
           <Link
             href={`/agents/${agent.id}/builder`}
-            className="inline-flex h-9 shrink-0 items-center justify-center rounded-control border-2 border-ink-dark bg-panel px-3 text-xs font-extrabold whitespace-nowrap text-foreground shadow-[3px_3px_0px_0px_var(--ink-dark)] transition-transform hover:bg-lemon hover:text-ink-dark focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:translate-x-[3px] active:translate-y-[3px] active:shadow-none"
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              "border-ink-dark font-extrabold shadow-[3px_3px_0px_0px_var(--ink-dark)] hover:bg-lemon hover:text-ink-dark"
+            )}
           >
             Open builder
           </Link>

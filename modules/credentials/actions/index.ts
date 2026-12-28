@@ -1,11 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { z } from "zod";
-import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import type { ActionResult } from "@/modules/agents/actions";
+import { fail, type ActionResult } from "@/lib/action-result";
+import { withUser } from "@/lib/session";
 import {
   buildMaskedHint,
   decryptCredentialPayload,
@@ -19,14 +18,7 @@ import {
 import {
   assertSafeExternalUrlWithDns,
   safeFetchWithRedirects,
-} from "@/modules/tools/lib/trim";
-
-async function getSessionUserId(): Promise<string | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  return session?.user?.id ?? null;
-}
+} from "@/modules/tools/lib/safe-fetch";
 
 const createCredentialInputSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
@@ -59,12 +51,7 @@ function toMaskedDto(row: {
 export async function listCredentialsAction(): Promise<
   ActionResult<MaskedCredentialDto[]>
 > {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not load credentials.", async (userId) => {
     const rows = await prisma.credential.findMany({
       where: { userId },
       orderBy: { updatedAt: "desc" },
@@ -79,32 +66,16 @@ export async function listCredentialsAction(): Promise<
     });
 
     return { ok: true, data: rows.map(toMaskedDto) };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Could not load credentials.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function createCredentialAction(
   rawInput: unknown
 ): Promise<ActionResult<MaskedCredentialDto>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not save credential.", async (userId) => {
     const parsed = createCredentialInputSchema.safeParse(rawInput);
     if (!parsed.success) {
-      return {
-        ok: false,
-        error: parsed.error.issues[0]?.message ?? "Invalid credential input.",
-        code: "VALIDATION",
-      };
+      return fail("VALIDATION", parsed.error.issues[0]?.message ?? "Invalid credential input.");
     }
 
     if (
@@ -115,11 +86,7 @@ export async function createCredentialAction(
         parsed.data.payload.secret
       );
       if (parsedUrl.protocol !== "https:") {
-        return {
-          ok: false,
-          error: "Slack webhook URL must use HTTPS.",
-          code: "VALIDATION",
-        };
+        return fail("VALIDATION", "Slack webhook URL must use HTTPS.");
       }
     }
 
@@ -154,32 +121,16 @@ export async function createCredentialAction(
 
     revalidatePath("/credentials");
     return { ok: true, data: toMaskedDto(created) };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Could not save credential.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function renameCredentialAction(
   rawInput: unknown
 ): Promise<ActionResult<MaskedCredentialDto>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not rename credential.", async (userId) => {
     const parsed = renameCredentialInputSchema.safeParse(rawInput);
     if (!parsed.success) {
-      return {
-        ok: false,
-        error: parsed.error.issues[0]?.message ?? "Invalid input.",
-        code: "VALIDATION",
-      };
+      return fail("VALIDATION", parsed.error.issues[0]?.message ?? "Invalid input.");
     }
 
     const existing = await prisma.credential.findFirst({
@@ -187,7 +138,7 @@ export async function renameCredentialAction(
       select: { id: true },
     });
     if (!existing) {
-      return { ok: false, error: "Credential not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Credential not found");
     }
 
     const updated = await prisma.credential.update({
@@ -205,59 +156,35 @@ export async function renameCredentialAction(
 
     revalidatePath("/credentials");
     return { ok: true, data: toMaskedDto(updated) };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Could not rename credential.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function deleteCredentialAction(
   id: string
 ): Promise<ActionResult<{ id: string }>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not delete credential.", async (userId) => {
     const deleted = await prisma.credential.deleteMany({
       where: { id, userId },
     });
 
     if (deleted.count === 0) {
-      return { ok: false, error: "Credential not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Credential not found");
     }
 
     revalidatePath("/credentials");
     return { ok: true, data: { id } };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Could not delete credential.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function testCredentialAction(
   id: string
 ): Promise<ActionResult<{ ok: boolean; message: string }>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser<{ ok: boolean; message: string }>("Could not test credential.", async (userId) => {
     const row = await prisma.credential.findFirst({
       where: { id, userId },
     });
     if (!row) {
-      return { ok: false, error: "Credential not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Credential not found");
     }
 
     const payload = decryptCredentialPayload({
@@ -315,12 +242,5 @@ export async function testCredentialAction(
         message: "Decryption verified and required fields are present.",
       },
     };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Could not test credential.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }

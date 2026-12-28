@@ -9,7 +9,7 @@ import {
 import type { StructuredToolInterface } from "@langchain/core/tools";
 import { resolveLlmApiKeyFromCredential } from "@/modules/credentials/lib/resolve";
 import { buildToolsForAgent } from "@/modules/tools/lib/registry";
-import { trimToolOutput } from "@/modules/tools/lib/trim";
+import { trimToolOutput } from "@/modules/tools/lib/safe-fetch";
 import {
   evaluateTemplate,
   type ExpressionScope,

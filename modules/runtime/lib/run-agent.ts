@@ -92,6 +92,8 @@ export async function runAgentWorkflow(params: {
   maxTokens?: number;
   maxWallTimeMs?: number;
   existingRunId?: string;
+  /** Aborts the run when the caller gives up, e.g. the chat Stop button. */
+  signal?: AbortSignal;
 }): Promise<RunWorkflowResult> {
   const env = getEnv();
   const {
@@ -131,6 +133,9 @@ export async function runAgentWorkflow(params: {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const abort = () => controller.abort();
+  if (params.signal?.aborted) abort();
+  params.signal?.addEventListener("abort", abort, { once: true });
   const collectedToolEvents: ToolEvent[] = [];
   const collectedSegments: MessageNodeSegment[] = [];
   const collectedNodeRuns: NodeRunInputRecord[] = [];
@@ -262,14 +267,15 @@ export async function runAgentWorkflow(params: {
       );
       await finalizeRunRecord({
         runId,
-        status: "failed",
+        status: params.signal?.aborted ? "cancelled" : "failed",
         output: "",
-        error: msg,
+        error: params.signal?.aborted ? "Stopped by user" : msg,
         tokens: totalTokens,
       }).catch(() => undefined);
     }
     throw error;
   } finally {
+    params.signal?.removeEventListener("abort", abort);
     clearTimeout(timer);
   }
 }

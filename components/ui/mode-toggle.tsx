@@ -132,4 +132,6 @@ function ModeToggle({
   )
 }
 
-export { ModeToggle, ModeToggleIcon }
+export {
+  ModeToggle,
+}

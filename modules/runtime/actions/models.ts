@@ -2,11 +2,10 @@
 
 import { HumanMessage } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
-import { headers } from "next/headers";
 import { z } from "zod";
-import { auth } from "@/lib/auth";
 import { getEnv } from "@/lib/env";
-import type { ActionResult } from "@/modules/agents/actions";
+import { fail, type ActionResult } from "@/lib/action-result";
+import { withUser } from "@/lib/session";
 import { resolveLlmApiKeyFromCredential } from "@/modules/credentials/lib/resolve";
 import {
   listProviderModels,
@@ -15,9 +14,12 @@ import {
 } from "@/modules/runtime/lib/list-models";
 import { classifyLlmError } from "@/modules/runtime/lib/llm-errors";
 import { createChatModel } from "@/modules/runtime/lib/llm-factory";
+import { consumeRateLimit } from "@/modules/runtime/lib/rate-limit";
 import { withProviderExecution } from "@/modules/runtime/lib/provider-limiter";
 import { extractTextContent } from "@/modules/runtime/lib/run-agent-node";
 import { llmProviderSchema } from "@/modules/workflows/lib/schema";
+
+const MODEL_TESTS_PER_HOUR = 30;
 
 const listModelsInputSchema = z.object({
   provider: llmProviderSchema,
@@ -40,13 +42,6 @@ export type ModelTestResultDto = {
   providerError?: string;
 };
 
-async function getSessionUserId(): Promise<string | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  return session?.user?.id ?? null;
-}
-
 export type ToolAvailabilityMap = {
   aria_research: boolean;
   prosno_code_search: boolean;
@@ -55,11 +50,7 @@ export type ToolAvailabilityMap = {
 export async function getToolAvailabilityAction(): Promise<
   ActionResult<ToolAvailabilityMap>
 > {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
+  return withUser("Failed to check tool availability.", async () => {
     const env = getEnv();
     return {
       ok: true,
@@ -68,34 +59,16 @@ export async function getToolAvailabilityAction(): Promise<
         prosno_code_search: Boolean(env.PROSNO_API_URL && env.PROSNO_API_KEY),
       },
     };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Failed to check tool availability.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function listModelsAction(
   rawInput: unknown
 ): Promise<ActionResult<ListModelsResult>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Failed to list models.", async (userId) => {
     const parsed = listModelsInputSchema.safeParse(rawInput);
     if (!parsed.success) {
-      return {
-        ok: false,
-        error: parsed.error.issues[0]?.message ?? "Invalid model query",
-        code: "VALIDATION",
-      };
+      return fail("VALIDATION", parsed.error.issues[0]?.message ?? "Invalid model query");
     }
 
     const apiKeyOverride = parsed.data.credentialId
@@ -112,36 +85,30 @@ export async function listModelsAction(
     });
 
     return { ok: true, data: result };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Failed to list models.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function testNodeModelAction(
   rawInput: unknown
 ): Promise<ActionResult<ModelTestResultDto>> {
   const startedAt = Date.now();
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser<ModelTestResultDto>("Failed to run model test.", async (userId) => {
     const parsed = testModelInputSchema.safeParse(rawInput);
     if (!parsed.success) {
-      return {
-        ok: false,
-        error: parsed.error.issues[0]?.message ?? "Invalid test parameters",
-        code: "VALIDATION",
-      };
+      return fail("VALIDATION", parsed.error.issues[0]?.message ?? "Invalid test parameters");
     }
 
     const { provider, modelId, credentialId, mode } = parsed.data;
+
+    // Tests spend provider quota, so they are capped like other LLM calls.
+    const rate = await consumeRateLimit({
+      key: `model-test:${userId}`,
+      limit: MODEL_TESTS_PER_HOUR,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return fail("RATE_LIMITED", "Model test limit reached. Try again later.");
+    }
     const apiKeyOverride = credentialId
       ? await resolveLlmApiKeyFromCredential({ credentialId, userId })
       : undefined;
@@ -260,12 +227,5 @@ export async function testNodeModelAction(
     } finally {
       clearTimeout(timer);
     }
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Failed to run model test.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }

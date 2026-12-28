@@ -1,24 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
-import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import type { ActionResult } from "@/modules/agents/actions";
+import { fail, type ActionResult } from "@/lib/action-result";
+import { withUser } from "@/lib/session";
 import { parseAgentRecord } from "@/modules/agents/lib/serializers";
+import { checkUserRunRateLimit } from "@/modules/runtime/lib/rate-limit";
 import { runAgentWorkflow } from "@/modules/runtime/lib/run-agent";
 import {
   generateWebhookSecret,
   hashWebhookSecret,
 } from "@/modules/runtime/lib/triggers";
 import { validateCanvasGraph } from "@/modules/runtime/lib/validate-graph";
-
-async function getSessionUserId(): Promise<string | null> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-  return session?.user?.id ?? null;
-}
 
 export type WebhookInfoDto = {
   agentId: string;
@@ -78,18 +71,13 @@ export type LatestNodeStatusDto = Record<
 export async function getWebhookInfoAction(
   agentId: string
 ): Promise<ActionResult<WebhookInfoDto>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not load webhook info.", async (userId) => {
     const agent = await prisma.agent.findFirst({
       where: { id: agentId, userId },
       select: { id: true },
     });
     if (!agent) {
-      return { ok: false, error: "Agent not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Agent not found");
     }
 
     const hook = await prisma.agentWebhook.findUnique({
@@ -107,31 +95,19 @@ export async function getWebhookInfoAction(
         updatedAt: hook?.updatedAt.toISOString() ?? null,
       },
     };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error ? error.message : "Could not load webhook info.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function regenerateWebhookSecretAction(
   agentId: string
 ): Promise<ActionResult<{ secret: string; secretPrefix: string }>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not regenerate webhook secret.", async (userId) => {
     const agent = await prisma.agent.findFirst({
       where: { id: agentId, userId },
       select: { id: true },
     });
     if (!agent) {
-      return { ok: false, error: "Agent not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Agent not found");
     }
 
     const secret = generateWebhookSecret();
@@ -156,33 +132,19 @@ export async function regenerateWebhookSecretAction(
 
     revalidatePath(`/agents/${agentId}/builder`);
     return { ok: true, data: { secret, secretPrefix } };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not regenerate webhook secret.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function listAgentRunsAction(
   agentId: string
 ): Promise<ActionResult<RunDto[]>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not load runs.", async (userId) => {
     const agent = await prisma.agent.findFirst({
       where: { id: agentId, userId },
       select: { id: true },
     });
     if (!agent) {
-      return { ok: false, error: "Agent not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Agent not found");
     }
 
     const rows = await prisma.run.findMany({
@@ -226,24 +188,13 @@ export async function listAgentRunsAction(
         })),
       })),
     };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : "Could not load runs.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function getLatestNodeStatusesAction(
   agentId: string
 ): Promise<ActionResult<LatestNodeStatusDto>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Could not load node statuses.", async (userId) => {
     const latestRun = await prisma.run.findFirst({
       where: { agentId, userId },
       orderBy: { startedAt: "desc" },
@@ -276,45 +227,32 @@ export async function getLatestNodeStatusesAction(
     }
 
     return { ok: true, data: map };
-  } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not load node statuses.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }
 
 export async function rerunWithSameInputAction(
   agentId: string,
   sourceRunId: string
 ): Promise<ActionResult<{ runId: string }>> {
-  try {
-    const userId = await getSessionUserId();
-    if (!userId) {
-      return { ok: false, error: "Unauthorized", code: "UNAUTHORIZED" };
-    }
-
+  return withUser("Re-run failed.", async (userId) => {
     const [agentRow, sourceRun] = await Promise.all([
       prisma.agent.findFirst({ where: { id: agentId, userId } }),
       prisma.run.findFirst({ where: { id: sourceRunId, agentId, userId } }),
     ]);
 
     if (!agentRow || !sourceRun) {
-      return { ok: false, error: "Run not found", code: "NOT_FOUND" };
+      return fail("NOT_FOUND", "Run not found");
     }
 
     const agent = parseAgentRecord(agentRow);
     const validation = validateCanvasGraph(agent.canvas);
     if (!validation.valid) {
-      return {
-        ok: false,
-        error: `Workflow invalid: ${validation.errors.join(" ")}`,
-        code: "VALIDATION",
-      };
+      return fail("VALIDATION", `Workflow invalid: ${validation.errors.join(" ")}`);
+    }
+
+    const rate = await checkUserRunRateLimit(userId);
+    if (!rate.allowed) {
+      return fail("RATE_LIMITED", "Run rate limit reached. Try again later.");
     }
 
     let parsedPayload: unknown = sourceRun.input;
@@ -341,11 +279,5 @@ export async function rerunWithSameInputAction(
 
     revalidatePath(`/agents/${agentId}/runs`);
     return { ok: true, data: { runId: result.runId ?? sourceRunId } };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : "Re-run failed.",
-      code: "INTERNAL",
-    };
-  }
+  });
 }

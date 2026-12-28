@@ -6,7 +6,7 @@ import {
   safeFetchWithRedirects,
   trimToolOutput,
   type DnsLookupFn,
-} from "@/modules/tools/lib/trim";
+} from "@/modules/tools/lib/safe-fetch";
 
 describe("SSRF protection", () => {
   it("blocks localhost, loopback, private IPv4/IPv6, metadata, and obfuscated IPs", () => {

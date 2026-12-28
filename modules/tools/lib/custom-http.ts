@@ -1,7 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import type { CustomToolConfig } from "@/modules/workflows/lib/schema";
-import { safeFetchWithRedirects, trimToolOutput } from "./trim";
+import { safeFetchWithRedirects, trimToolOutput } from "./safe-fetch";
 
 const customHttpInputSchema = z.object({
   queryParams: z.record(z.string(), z.string()).optional(),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { unwrap } from "@/lib/action-result";
 import {
   createCredentialAction,
   deleteCredentialAction,
@@ -17,22 +18,14 @@ export const credentialQueryKeys = {
 export function useCredentials() {
   return useQuery({
     queryKey: credentialQueryKeys.all,
-    queryFn: async () => {
-      const res = await listCredentialsAction();
-      if (!res.ok) throw new Error(res.error);
-      return res.data;
-    },
+    queryFn: async () => unwrap(await listCredentialsAction()),
   });
 }
 
 export function useCreateCredential() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { name: string; payload: CredentialPayload }) => {
-      const res = await createCredentialAction(input);
-      if (!res.ok) throw new Error(res.error);
-      return res.data;
-    },
+    mutationFn: async (input: { name: string; payload: CredentialPayload }) => unwrap(await createCredentialAction(input)),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: credentialQueryKeys.all });
     },
@@ -42,11 +35,7 @@ export function useCreateCredential() {
 export function useRenameCredential() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { id: string; name: string }) => {
-      const res = await renameCredentialAction(input);
-      if (!res.ok) throw new Error(res.error);
-      return res.data;
-    },
+    mutationFn: async (input: { id: string; name: string }) => unwrap(await renameCredentialAction(input)),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: credentialQueryKeys.all });
     },
@@ -56,11 +45,7 @@ export function useRenameCredential() {
 export function useDeleteCredential() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await deleteCredentialAction(id);
-      if (!res.ok) throw new Error(res.error);
-      return res.data;
-    },
+    mutationFn: async (id: string) => unwrap(await deleteCredentialAction(id)),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: credentialQueryKeys.all });
     },
@@ -69,10 +54,6 @@ export function useDeleteCredential() {
 
 export function useTestCredential() {
   return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await testCredentialAction(id);
-      if (!res.ok) throw new Error(res.error);
-      return res.data;
-    },
+    mutationFn: async (id: string) => unwrap(await testCredentialAction(id)),
   });
 }

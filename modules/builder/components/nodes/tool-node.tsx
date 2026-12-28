@@ -47,7 +47,7 @@ export function ToolNode({ id, data, selected }: NodeProps<FlowNode>) {
         <NodeStatusChip nodeId={id} />
       </div>
       <div className="mt-2.5 flex flex-wrap gap-1">
-        <Badge variant="mint" className="-rotate-2 text-[10px]">
+        <Badge variant="mint" className="text-[10px]">
           {nodeData.toolId}
         </Badge>
       </div>

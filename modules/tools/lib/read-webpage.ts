@@ -1,7 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import * as cheerio from "cheerio";
 import { z } from "zod";
-import { safeFetchWithRedirects, trimToolOutput } from "./trim";
+import { safeFetchWithRedirects, trimToolOutput } from "./safe-fetch";
 
 const readWebpageInputSchema = z.object({
   url: z.string().trim().url("A valid http(s) URL is required"),

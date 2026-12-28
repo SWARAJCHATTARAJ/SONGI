@@ -89,7 +89,3 @@ export const TOOLS_CATALOG: ToolCatalogItem[] = [
     category: "custom",
   },
 ];
-
-export function getToolCatalogItem(toolId: string): ToolCatalogItem | undefined {
-  return TOOLS_CATALOG.find((item) => item.id === toolId);
-}

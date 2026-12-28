@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from "@/modules/tools/lib/trim";
+import { fetchWithTimeout } from "@/modules/tools/lib/safe-fetch";
 
 const GITHUB_API_BASE = "https://api.github.com";
 

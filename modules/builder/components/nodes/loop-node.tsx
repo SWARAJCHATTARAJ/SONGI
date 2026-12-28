@@ -44,7 +44,7 @@ export function LoopNode({ id, data, selected }: NodeProps<FlowNode>) {
             </p>
           </div>
         </div>
-        <Badge variant="tangerine" className="-rotate-2 text-[10px]">
+        <Badge variant="tangerine" className="text-[10px]">
           max {nodeData.maxIterations}x
         </Badge>
       </div>

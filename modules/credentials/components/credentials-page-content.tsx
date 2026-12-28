@@ -272,7 +272,7 @@ export function CredentialsPageContent() {
                         {cred.maskedHint}
                       </p>
                     </div>
-                    <Badge variant="lemon" className="-rotate-2 shrink-0">
+                    <Badge variant="lemon" className="shrink-0">
                       {TYPE_LABELS[cred.type] ?? cred.type}
                     </Badge>
                   </div>

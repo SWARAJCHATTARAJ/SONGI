@@ -65,14 +65,11 @@ export function TemplateCard({
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap gap-1.5">
-            {template.definition.tools.map((t, index) => (
+            {template.definition.tools.map((t) => (
               <Badge
                 key={t.toolId}
                 variant="cream"
-                className={cn(
-                  "text-[10px]",
-                  index % 2 === 0 ? "-rotate-2" : "rotate-2"
-                )}
+                className="text-[10px]"
               >
                 {t.toolId}
               </Badge>

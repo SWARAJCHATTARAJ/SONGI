@@ -5,7 +5,7 @@ import {
   callExternalToolApi,
   type ExternalApiDeps,
 } from "./external-api";
-import { trimToolOutput } from "./trim";
+import { trimToolOutput } from "./safe-fetch";
 
 export const ariaResearchInputSchema = z.object({
   query: z.string().trim().min(1, "Research query is required").max(800),
