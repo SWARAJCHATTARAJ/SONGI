@@ -1,5 +1,5 @@
 import {
-  BotIcon,
+  BookOpen01Icon,
   CalculatorIcon,
   CloudIcon,
   CodeIcon,
@@ -8,13 +8,16 @@ import {
   Globe02Icon,
   Link01Icon,
   Search01Icon,
-  SparklesIcon,
+  Wrench01Icon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 
 export const TOOL_ICON_MAP: Record<string, IconSvgElement> = {
   web_search: Search01Icon,
   read_webpage: Globe02Icon,
+  search_knowledge: BookOpen01Icon,
+  aria_research: Search01Icon,
+  prosno_code_search: CodeIcon,
   weather: CloudIcon,
   calculator: CalculatorIcon,
   github_read_file: CodeIcon,
@@ -24,15 +27,6 @@ export const TOOL_ICON_MAP: Record<string, IconSvgElement> = {
   custom_http: Link01Icon,
 };
 
-export const AGENT_ICON_MAP: Record<string, IconSvgElement> = {
-  bot: BotIcon,
-  sparkles: SparklesIcon,
-  search: Search01Icon,
-  weather: CloudIcon,
-  code: CodeIcon,
-  github: GithubIcon,
-};
-
 export function getToolIcon(toolId: string): IconSvgElement {
-  return TOOL_ICON_MAP[toolId] ?? SparklesIcon;
+  return TOOL_ICON_MAP[toolId] ?? Wrench01Icon;
 }

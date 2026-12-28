@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const llmProviderSchema = z.enum(["groq", "openai", "nvidia"]);
+export const llmProviderSchema = z.enum(["groq", "nvidia"]);
 export type LlmProvider = z.infer<typeof llmProviderSchema>;
 
 export const githubConfigSchema = z.object({
@@ -33,7 +33,7 @@ export type AgentToolRef = z.infer<typeof agentToolRefSchema>;
 
 export const agentModelConfigSchema = z.object({
   provider: llmProviderSchema.default("groq"),
-  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  modelId: z.string().trim().min(1).default("default"),
 });
 
 export const agentDefinitionSchema = z.object({
@@ -41,7 +41,7 @@ export const agentDefinitionSchema = z.object({
   instructions: z.string().default("You are a helpful assistant."),
   model: agentModelConfigSchema.default({
     provider: "groq",
-    modelId: "llama-3.3-70b-versatile",
+    modelId: "default",
   }),
   tools: z.array(agentToolRefSchema).default([]),
   memory: z
@@ -74,15 +74,30 @@ export const startNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Start"),
 });
 
+export const triggerNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Trigger"),
+  triggerType: z.enum(["webhook", "schedule"]).default("webhook"),
+  cronExpression: z.string().trim().min(1).default("0 9 * * *"),
+  timezone: z.string().trim().min(1).default("Asia/Kolkata"),
+  enabled: z.boolean().default(true),
+});
+export type TriggerNodeData = z.infer<typeof triggerNodeDataSchema>;
+
 export const agentNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("Agent"),
   instructions: z.string().default("You are a helpful assistant."),
   provider: llmProviderSchema.default("groq"),
-  modelId: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
+  modelId: z.string().trim().min(1).default("default"),
+  preferSmallModel: z.boolean().optional(),
+  credentialId: z.string().trim().min(1).optional(),
   tools: z.array(agentToolRefSchema).default([]),
   memoryEnabled: z.boolean().default(false),
+  memoryMode: z.enum(["none", "last_n", "summary"]).optional(),
+  memoryWindowSize: z.number().int().min(2).max(50).optional(),
   maxToolCalls: z.number().int().min(1).max(20).default(5),
   timeoutMs: z.number().int().min(5000).max(120000).default(60000),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
   github: githubConfigSchema.optional(),
 });
 export type AgentNodeData = z.infer<typeof agentNodeDataSchema>;
@@ -91,11 +106,155 @@ export const endNodeDataSchema = z.object({
   label: z.string().trim().min(1).default("End"),
 });
 
+export const routerRouteSchema = z.object({
+  id: z.string().trim().min(1),
+  label: z.string().trim().min(1).max(40),
+  condition: z.string().trim().default(""),
+});
+
+export const routerNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Router"),
+  mode: z.enum(["rule", "llm"]).default("rule"),
+  provider: llmProviderSchema.default("groq"),
+  modelId: z.string().trim().min(1).default("default"),
+  instructions: z
+    .string()
+    .default("Choose the best matching branch for the user request."),
+  routes: z
+    .array(routerRouteSchema)
+    .min(1)
+    .max(8)
+    .default([
+      { id: "route-1", label: "branch_a", condition: "" },
+      { id: "route-2", label: "branch_b", condition: "" },
+    ]),
+  maxIterations: z.number().int().min(1).max(10).default(3),
+});
+export type RouterNodeData = z.infer<typeof routerNodeDataSchema>;
+
+export const supervisorNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Supervisor"),
+  provider: llmProviderSchema.default("groq"),
+  modelId: z.string().trim().min(1).default("default"),
+  instructions: z
+    .string()
+    .default(
+      "Coordinate the worker agents to complete the task, then choose FINISH."
+    ),
+  maxSteps: z.number().int().min(1).max(15).default(5),
+});
+
+export const mergeNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Merge"),
+  mode: z.enum(["concat", "summarize"]).default("concat"),
+  provider: llmProviderSchema.default("groq"),
+  modelId: z.string().trim().min(1).default("default"),
+  instructions: z
+    .string()
+    .default("Combine the outputs from all branches into one clear answer."),
+});
+
+export const loopNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Loop"),
+  maxIterations: z.number().int().min(1).max(10).default(3),
+  exitCondition: z.string().trim().default(""),
+});
+
+export const toolNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Tool"),
+  toolId: z.string().trim().min(1).default("weather"),
+  inputMapping: z.record(z.string(), z.string()).default({ city: "{{input}}" }),
+  toolConfig: z.record(z.string(), z.unknown()).default({}),
+  github: githubConfigSchema.optional(),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+  timeoutMs: z.number().int().min(1000).max(120000).optional(),
+});
+
+export const approvalNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Approval"),
+  prompt: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .default("Approve continuing this workflow?"),
+});
+
+export const knowledgeNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Knowledge"),
+  kbId: z.string().trim().default(""),
+  queryTemplate: z.string().default("{{ input }}"),
+  topK: z.number().int().min(1).max(10).default(4),
+  scoreThreshold: z.number().min(0).max(1).default(0.35),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+
+export const slackNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Slack"),
+  credentialId: z.string().trim().default(""),
+  channel: z.string().trim().default("#general"),
+  messageTemplate: z.string().default("{{ lastOutput }}"),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+export type SlackNodeData = z.infer<typeof slackNodeDataSchema>;
+
+export const emailNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Email"),
+  credentialId: z.string().trim().default(""),
+  toTemplate: z.string().default(""),
+  subjectTemplate: z.string().default("Message from Songi"),
+  bodyTemplate: z.string().default("{{ lastOutput }}"),
+  allowedRecipients: z.array(z.string().trim().min(1)).default([]),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+export type EmailNodeData = z.infer<typeof emailNodeDataSchema>;
+
+export const sheetsNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("Google Sheets"),
+  credentialId: z.string().trim().default(""),
+  spreadsheetId: z.string().trim().default(""),
+  range: z.string().trim().default("Sheet1!A:Z"),
+  valuesTemplate: z.string().default('["{{ input }}", "{{ lastOutput }}"]'),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+export type SheetsNodeData = z.infer<typeof sheetsNodeDataSchema>;
+
+export const httpRequestNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("HTTP Request"),
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
+  urlTemplate: z.string().default(""),
+  headers: z.record(z.string(), z.string()).default({}),
+  bodyTemplate: z.string().default(""),
+  credentialId: z.string().trim().optional(),
+  timeoutMs: z.number().int().min(1000).max(60000).default(15000),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  retryBackoffMs: z.number().int().min(100).max(10000).optional(),
+});
+export type HttpRequestNodeData = z.infer<typeof httpRequestNodeDataSchema>;
+
+export const forEachNodeDataSchema = z.object({
+  label: z.string().trim().min(1).default("For Each"),
+  listExpression: z.string().default("{{ trigger.payload.items }}"),
+  maxItems: z.number().int().min(1).max(50).default(20),
+});
+
 export const startCanvasNodeSchema = z.object({
   id: z.string().min(1),
   type: z.literal("start"),
   position: positionSchema,
   data: startNodeDataSchema,
+});
+
+export const triggerCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("trigger"),
+  position: positionSchema,
+  data: triggerNodeDataSchema,
 });
 
 export const agentCanvasNodeSchema = z.object({
@@ -112,12 +271,110 @@ export const endCanvasNodeSchema = z.object({
   data: endNodeDataSchema,
 });
 
+export const routerCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("router"),
+  position: positionSchema,
+  data: routerNodeDataSchema,
+});
+
+export const supervisorCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("supervisor"),
+  position: positionSchema,
+  data: supervisorNodeDataSchema,
+});
+
+export const mergeCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("merge"),
+  position: positionSchema,
+  data: mergeNodeDataSchema,
+});
+
+export const loopCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("loop"),
+  position: positionSchema,
+  data: loopNodeDataSchema,
+});
+
+export const toolCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("tool"),
+  position: positionSchema,
+  data: toolNodeDataSchema,
+});
+
+export const approvalCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("approval"),
+  position: positionSchema,
+  data: approvalNodeDataSchema,
+});
+
+export const knowledgeCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("knowledge"),
+  position: positionSchema,
+  data: knowledgeNodeDataSchema,
+});
+
+export const slackCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("slack"),
+  position: positionSchema,
+  data: slackNodeDataSchema,
+});
+
+export const emailCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("email"),
+  position: positionSchema,
+  data: emailNodeDataSchema,
+});
+
+export const sheetsCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("sheets"),
+  position: positionSchema,
+  data: sheetsNodeDataSchema,
+});
+
+export const httpRequestCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("http_request"),
+  position: positionSchema,
+  data: httpRequestNodeDataSchema,
+});
+
+export const forEachCanvasNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("for_each"),
+  position: positionSchema,
+  data: forEachNodeDataSchema,
+});
+
 export const canvasNodeSchema = z.discriminatedUnion("type", [
   startCanvasNodeSchema,
+  triggerCanvasNodeSchema,
   agentCanvasNodeSchema,
   endCanvasNodeSchema,
+  routerCanvasNodeSchema,
+  supervisorCanvasNodeSchema,
+  mergeCanvasNodeSchema,
+  loopCanvasNodeSchema,
+  toolCanvasNodeSchema,
+  approvalCanvasNodeSchema,
+  knowledgeCanvasNodeSchema,
+  slackCanvasNodeSchema,
+  emailCanvasNodeSchema,
+  sheetsCanvasNodeSchema,
+  httpRequestCanvasNodeSchema,
+  forEachCanvasNodeSchema,
 ]);
 export type CanvasNode = z.infer<typeof canvasNodeSchema>;
+export type CanvasNodeType = CanvasNode["type"];
 
 export const canvasEdgeSchema = z.object({
   id: z.string().min(1),
@@ -125,6 +382,7 @@ export const canvasEdgeSchema = z.object({
   target: z.string().min(1),
   sourceHandle: z.string().nullable().optional(),
   targetHandle: z.string().nullable().optional(),
+  label: z.string().optional(),
 });
 export type CanvasEdge = z.infer<typeof canvasEdgeSchema>;
 
@@ -144,6 +402,7 @@ export type CanvasState = z.infer<typeof canvasStateSchema>;
 export const toolEventSchema = z.object({
   id: z.string().min(1),
   nodeId: z.string().optional(),
+  nodeName: z.string().optional(),
   toolName: z.string().min(1),
   status: z.enum(["running", "completed", "error"]),
   input: z.unknown().optional(),
@@ -157,16 +416,47 @@ export type ToolEvent = z.infer<typeof toolEventSchema>;
 
 export const toolEventsSchema = z.array(toolEventSchema).default([]);
 
-export const runAgentRequestSchema = z.object({
-  message: z.string().trim().min(1, "Message is required").max(8000),
-  conversationId: z.string().trim().min(1).optional(),
+export const messageNodeSegmentSchema = z.object({
+  nodeId: z.string(),
+  nodeName: z.string(),
+  content: z.string(),
 });
+export type MessageNodeSegment = z.infer<typeof messageNodeSegmentSchema>;
+
+export const messageMetadataSchema = z.object({
+  nodeSegments: z.array(messageNodeSegmentSchema).optional(),
+  pendingApproval: z
+    .object({
+      threadId: z.string(),
+      nodeId: z.string(),
+      label: z.string(),
+      prompt: z.string(),
+      resolved: z.boolean().optional(),
+      approved: z.boolean().optional(),
+    })
+    .optional(),
+});
+export type MessageMetadata = z.infer<typeof messageMetadataSchema>;
+
+export const runAgentRequestSchema = z.union([
+  z.object({
+    message: z.string().trim().min(1, "Message is required").max(8000),
+    conversationId: z.string().trim().min(1).optional(),
+  }),
+  z.object({
+    conversationId: z.string().trim().min(1),
+    resume: z.object({
+      threadId: z.string().trim().min(1),
+      approved: z.boolean(),
+    }),
+  }),
+]);
 
 export const createAgentInputSchema = z.object({
   templateId: z.string().trim().min(1).optional(),
   name: z.string().trim().min(1, "Agent name is required").max(80),
   description: z.string().trim().max(300).default(""),
-  icon: z.string().trim().min(1).max(32).default("🤖"),
+  icon: z.string().trim().min(1).max(32).default("face"),
   welcomeMessage: z.string().trim().max(500).default(""),
   starterPrompts: starterPromptsSchema.optional(),
 });

@@ -4,3 +4,9 @@ allowBuilds:
   prisma: true
   sharp: false
   unrs-resolver: false
+
+overrides:
+  cross-spawn: ^7.1.0
+  effect: ^3.22.1
+  mysql2: ^3.25.0
+  minimatch@11: ^11.0.10

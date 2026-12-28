@@ -1,30 +1,32 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, DM_Sans, Outfit } from "next/font/google";
+import { Bricolage_Grotesque, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 import { Provider } from "@/components/providers/provider";
 import { Toaster } from "@/components/ui/toast";
 
-const outfitHeading = Outfit({
+const bricolage = Bricolage_Grotesque({
   subsets: ["latin"],
-  variable: "--font-heading",
+  weight: ["500", "800"],
+  variable: "--font-bricolage",
 });
 
-const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans" });
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
+  weight: ["400", "500", "700"],
+  variable: "--font-jetbrains-mono",
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const title = "songi — visual multi-agent builder";
+const description =
+  "Build, wire, and test multi-agent AI workflows on a visual canvas with live streaming, tools, knowledge and human approval.";
 
 export const metadata: Metadata = {
-  title: "Agent Builder",
-  description: "Build, test, and run AI agents with a visual workflow builder.",
+  metadataBase: new URL(process.env.BETTER_AUTH_URL || "http://localhost:3000"),
+  title,
+  description,
+  openGraph: { title, description, siteName: "songi", type: "website" },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -32,17 +34,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       className={cn(
-        "h-full",
-        "antialiased",
-        geistSans.variable,
-        geistMono.variable,
-        "font-sans",
-        dmSans.variable,
-        outfitHeading.variable,
+        "h-full antialiased",
+        bricolage.variable,
+        jetbrainsMono.variable,
+        "font-sans"
       )}
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">
+      <body className="flex min-h-full flex-col bg-background text-foreground">
         <Provider>
           {children}
           <Toaster />

@@ -1,6 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
 // Get a free hosted Postgres database in seconds: `npx create-db`
 
 generator client {
@@ -13,37 +10,50 @@ datasource db {
 }
 
 model User {
-  id            String    @id
+  id            String          @id
   name          String
   email         String
-  emailVerified Boolean   @default(false)
+  emailVerified Boolean         @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
   sessions      Session[]
   accounts      Account[]
   agents        Agent[]
   conversations Conversation[]
+  webhooks       AgentWebhook[]
+  schedules      AgentSchedule[]
+  runs           Run[]
+  credentials    Credential[]
+  knowledgeBases KnowledgeBase[]
+  documents      KnowledgeDocument[]
+  chunks         KnowledgeChunk[]
 
   @@unique([email])
   @@map("user")
 }
 
 model Agent {
-  id              String   @id @default(cuid())
+  id              String          @id @default(cuid())
   userId          String
   templateId      String?
   name            String
-  description     String   @default("")
-  icon            String   @default("🤖")
-  welcomeMessage  String   @default("")
-  starterPrompts  Json     @default("[]")
+  description     String          @default("")
+  icon            String          @default("🤖")
+  welcomeMessage  String          @default("")
+  starterPrompts  Json            @default("[]")
   draftDefinition Json
-  canvas          Json     @default("{}")
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  canvas          Json            @default("{}")
+  publishedCanvas Json?           @map("published_canvas")
+  publishedAt     DateTime?       @map("published_at")
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversations   Conversation[]
+  webhook         AgentWebhook?
+  schedules       AgentSchedule[]
+  runs            Run[]
+  versions        AgentVersion[]
 
   @@index([userId])
   @@map("agent")
@@ -119,9 +129,212 @@ model Message {
   role           String
   content        String
   toolEvents     Json         @default("[]")
+  metadata       Json         @default("{}")
   createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId])
   @@map("message")
+}
+
+model WorkflowCheckpoint {
+  threadId           String   @map("thread_id")
+  checkpointNs       String   @default("") @map("checkpoint_ns")
+  checkpointId       String   @map("checkpoint_id")
+  parentCheckpointId String?  @map("parent_checkpoint_id")
+  checkpoint         Json
+  metadata           Json
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@id([threadId, checkpointNs, checkpointId])
+  @@index([threadId])
+  @@map("workflow_checkpoint")
+}
+
+model WorkflowCheckpointWrite {
+  threadId     String @map("thread_id")
+  checkpointNs String @default("") @map("checkpoint_ns")
+  checkpointId String @map("checkpoint_id")
+  taskId       String @map("task_id")
+  idx          Int
+  channel      String
+  type         String @default("json")
+  value        Json
+  taskPath     String @default("") @map("task_path")
+
+  @@id([threadId, checkpointNs, checkpointId, taskId, idx])
+  @@index([threadId, checkpointNs, checkpointId])
+  @@map("workflow_checkpoint_write")
+}
+
+model RateLimitBucket {
+  key     String   @id
+  count   Int      @default(0)
+  resetAt DateTime @map("reset_at")
+
+  @@index([resetAt])
+  @@map("rate_limit_bucket")
+}
+
+model AgentWebhook {
+  id           String   @id @default(cuid())
+  agentId      String   @unique @map("agent_id")
+  userId       String   @map("user_id")
+  secretHash   String   @map("secret_hash")
+  secretPrefix String   @map("secret_prefix")
+  enabled      Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  agent        Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("agent_webhook")
+}
+
+model AgentSchedule {
+  id             String    @id @default(cuid())
+  agentId        String    @unique @map("agent_id")
+  userId         String    @map("user_id")
+  cronExpression String    @map("cron_expression")
+  timezone       String    @default("Asia/Kolkata")
+  enabled        Boolean   @default(true)
+  lastRunAt      DateTime? @map("last_run_at")
+  nextRunAt      DateTime? @map("next_run_at")
+  lockedAt       DateTime? @map("locked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  agent          Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, nextRunAt])
+  @@index([userId])
+  @@map("agent_schedule")
+}
+
+model Run {
+  id          String    @id @default(cuid())
+  agentId     String    @map("agent_id")
+  userId      String    @map("user_id")
+  triggerType String    @map("trigger_type")
+  status      String    @default("running")
+  input       String    @default("")
+  output      String    @default("")
+  error       String?
+  tokens      Int       @default(0)
+  startedAt   DateTime  @default(now()) @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+  agent       Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nodeRuns    NodeRun[]
+
+  @@index([agentId, startedAt])
+  @@index([userId])
+  @@map("run")
+}
+
+model NodeRun {
+  id         String   @id @default(cuid())
+  runId      String   @map("run_id")
+  nodeId     String   @map("node_id")
+  nodeName   String   @map("node_name")
+  nodeType   String   @map("node_type")
+  status     String
+  input      String   @default("")
+  output     String   @default("")
+  error      String?
+  durationMs Int      @default(0) @map("duration_ms")
+  tokens     Int      @default(0)
+  order      Int      @default(0)
+  createdAt  DateTime @default(now()) @map("created_at")
+  run        Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, order])
+  @@map("node_run")
+}
+
+model Credential {
+  id               String   @id @default(cuid())
+  userId           String   @map("user_id")
+  name             String
+  type             String
+  encryptedPayload String   @map("encrypted_payload")
+  iv               String
+  authTag          String   @map("auth_tag")
+  maskedHint       String   @map("masked_hint")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("credential")
+}
+
+model AgentVersion {
+  id        String   @id @default(cuid())
+  agentId   String   @map("agent_id")
+  version   Int
+  note      String   @default("")
+  canvas    Json
+  createdAt DateTime @default(now()) @map("created_at")
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, version])
+  @@index([agentId, createdAt])
+  @@map("agent_version")
+}
+
+model KnowledgeBase {
+  id          String              @id @default(cuid())
+  userId      String              @map("user_id")
+  name        String
+  description String              @default("")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents   KnowledgeDocument[]
+  chunks      KnowledgeChunk[]
+
+  @@index([userId])
+  @@map("knowledge_base")
+}
+
+model KnowledgeDocument {
+  id         String           @id @default(cuid())
+  kbId       String           @map("kb_id")
+  userId     String           @map("user_id")
+  name       String
+  mimeType   String           @map("mime_type")
+  sizeBytes  Int              @map("size_bytes")
+  status     String           @default("processing")
+  error      String?
+  chunkCount Int              @default(0) @map("chunk_count")
+  createdAt  DateTime         @default(now()) @map("created_at")
+  kb         KnowledgeBase    @relation(fields: [kbId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks     KnowledgeChunk[]
+
+  @@index([kbId])
+  @@index([userId])
+  @@map("knowledge_document")
+}
+
+model KnowledgeChunk {
+  id         String                       @id @default(cuid())
+  kbId       String                       @map("kb_id")
+  documentId String                       @map("document_id")
+  userId     String                       @map("user_id")
+  sourceName String                       @map("source_name")
+  chunkIndex Int                          @map("chunk_index")
+  content    String
+  embedding  Unsupported("vector(1024)")
+  createdAt  DateTime                     @default(now()) @map("created_at")
+  kb         KnowledgeBase                @relation(fields: [kbId], references: [id], onDelete: Cascade)
+  document   KnowledgeDocument            @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user       User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([kbId])
+  @@index([documentId])
+  @@index([userId])
+  @@map("knowledge_chunk")
 }

@@ -1,6 +1,8 @@
 import { Suspense } from "react";
-import Link from "next/link";
+import { BottomNav } from "@/components/bottom-nav";
+import { CommandPalette } from "@/components/command-palette";
 import { Logo } from "@/components/logo";
+import { NavLink } from "@/components/nav-link";
 import { ModeToggle } from "@/components/ui/mode-toggle";
 import { Spinner } from "@/components/ui/spinner";
 import { requireAuth } from "@/modules/auth/actions";
@@ -15,32 +17,24 @@ async function AuthenticatedDashboard({
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/80 px-4 backdrop-blur-sm">
-        <div className="flex items-center gap-6">
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-x-6 border-b-[3px] border-outline bg-panel px-4 sm:px-6 h-16">
           <Logo href="/agents" />
-          <nav className="flex items-center gap-4 text-sm">
-            <Link
-              href="/agents"
-              className="text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Agents
-            </Link>
-            <Link
-              href="/agents/new"
-              className="text-muted-foreground transition-colors hover:text-foreground"
-            >
-              New Agent
-            </Link>
+          <nav aria-label="Main navigation" className="mr-auto hidden items-center gap-4 md:flex">
+            <NavLink href="/agents">Agents</NavLink>
+            <NavLink href="/knowledge">Knowledge</NavLink>
+            <NavLink href="/credentials">Credentials</NavLink>
+            <NavLink href="/agents/new">New agent</NavLink>
           </nav>
-        </div>
 
-        <div className="flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-3 md:ml-0">
+          <CommandPalette />
           <ModeToggle />
           <UserButton user={session.user} />
         </div>
       </header>
 
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 pb-16 md:pb-0">{children}</main>
+      <BottomNav />
     </div>
   );
 }
@@ -53,7 +47,7 @@ export default function DashboardLayout({
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center">
+        <div className="flex min-h-screen items-center justify-center bg-background">
           <Spinner className="size-6" />
         </div>
       }

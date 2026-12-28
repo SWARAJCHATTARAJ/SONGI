@@ -1,24 +1,69 @@
 import {
   AIMessage,
   AIMessageChunk,
+  HumanMessage,
   SystemMessage,
   ToolMessage,
   type BaseMessage,
 } from "@langchain/core/messages";
 import type { StructuredToolInterface } from "@langchain/core/tools";
+import { resolveLlmApiKeyFromCredential } from "@/modules/credentials/lib/resolve";
 import { buildToolsForAgent } from "@/modules/tools/lib/registry";
-import type { AgentNodeData, ToolEvent } from "@/modules/workflows/lib/schema";
+import { trimToolOutput } from "@/modules/tools/lib/safe-fetch";
+import {
+  evaluateTemplate,
+  type ExpressionScope,
+} from "@/modules/workflows/lib/expressions";
+import type {
+  AgentNodeData,
+  CanvasNodeType,
+  MessageNodeSegment,
+  ToolEvent,
+} from "@/modules/workflows/lib/schema";
+import { resolveRuntimeModel } from "./list-models";
 import { createChatModel } from "./llm-factory";
+import { withProviderExecution } from "./provider-limiter";
 
 export type StreamEmitter = (
   event:
-    | { type: "node_start"; nodeId: string; label: string }
-    | { type: "token"; delta: string }
+    | {
+        type: "node_start";
+        nodeId: string;
+        label: string;
+        nodeType: CanvasNodeType;
+      }
+    | { type: "node_end"; nodeId: string; label: string }
+    | { type: "token"; nodeId: string; nodeName: string; delta: string }
     | { type: "tool_start"; event: ToolEvent }
     | { type: "tool_end"; event: ToolEvent }
 ) => void;
 
-function extractTextContent(content: unknown): string {
+export type TokenTracker = {
+  usedTokens: number;
+  maxTokens?: number;
+};
+
+export function addTokensAndCheckCap(
+  tracker: TokenTracker | undefined,
+  deltaTokens: number
+): void {
+  if (!tracker) return;
+  tracker.usedTokens += Math.max(0, deltaTokens);
+  if (
+    tracker.maxTokens !== undefined &&
+    tracker.usedTokens > tracker.maxTokens
+  ) {
+    throw new Error(
+      `Workflow stopped after reaching the per-run cap of ${tracker.maxTokens} tokens.`
+    );
+  }
+}
+
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+export function extractTextContent(content: unknown): string {
   if (typeof content === "string") {
     return content;
   }
@@ -26,15 +71,19 @@ function extractTextContent(content: unknown): string {
     return content
       .map((part) => {
         if (typeof part === "string") return part;
-        if (
-          part &&
-          typeof part === "object" &&
-          "type" in part &&
-          part.type === "text" &&
-          "text" in part &&
-          typeof part.text === "string"
-        ) {
-          return part.text;
+        if (part && typeof part === "object") {
+          const obj = part as Record<string, unknown>;
+          const partType = typeof obj.type === "string" ? obj.type.toLowerCase() : "";
+          if (
+            partType === "thinking" ||
+            partType === "reasoning" ||
+            partType === "redacted_thinking"
+          ) {
+            return "";
+          }
+          if (partType === "text" && typeof obj.text === "string") {
+            return obj.text;
+          }
         }
         return "";
       })
@@ -43,13 +92,73 @@ function extractTextContent(content: unknown): string {
   return "";
 }
 
-function formatToolResult(raw: unknown): string {
-  if (typeof raw === "string") return raw;
+export function formatToolResult(raw: unknown): string {
+  if (typeof raw === "string") return trimToolOutput(raw);
   try {
-    return JSON.stringify(raw);
+    return trimToolOutput(JSON.stringify(raw));
   } catch {
-    return String(raw);
+    return trimToolOutput(String(raw));
   }
+}
+
+export async function prepareMemoryMessages(params: {
+  messages: BaseMessage[];
+  data: AgentNodeData;
+  summarize?: (text: string) => Promise<string>;
+}): Promise<BaseMessage[]> {
+  const mode =
+    params.data.memoryMode ?? (params.data.memoryEnabled ? "last_n" : "none");
+  const windowSize = Math.max(2, Math.min(50, params.data.memoryWindowSize ?? 10));
+
+  const memoryMsgs = params.messages.filter(
+    (m) => Boolean(m.additional_kwargs?.fromMemory)
+  );
+  const currentMsgs = params.messages.filter(
+    (m) => !m.additional_kwargs?.fromMemory
+  );
+
+  if (mode === "none") {
+    return currentMsgs.length > 0 ? currentMsgs : params.messages.slice(-1);
+  }
+
+  if (mode === "last_n") {
+    const trimmed = memoryMsgs.slice(-windowSize);
+    return [...trimmed, ...currentMsgs];
+  }
+
+  // mode === "summary"
+  if (memoryMsgs.length <= windowSize) {
+    return [...memoryMsgs, ...currentMsgs];
+  }
+
+  const keepRecentCount = Math.min(4, Math.max(2, Math.floor(windowSize / 2)));
+  const older = memoryMsgs.slice(0, memoryMsgs.length - keepRecentCount);
+  const recent = memoryMsgs.slice(-keepRecentCount);
+
+  const transcript = older
+    .map((m) => {
+      const role = m.getType() === "ai" ? "Assistant" : "User";
+      return `${role}: ${extractTextContent(m.content).slice(0, 400)}`;
+    })
+    .join("\n");
+
+  let summaryText = "";
+  if (params.summarize) {
+    try {
+      summaryText = (await params.summarize(transcript)).trim();
+    } catch {
+      summaryText = "";
+    }
+  }
+  if (!summaryText) {
+    summaryText = transcript.slice(0, 1200);
+  }
+
+  return [
+    new SystemMessage(`Earlier conversation summary:\n${summaryText}`),
+    ...recent,
+    ...currentMsgs,
+  ];
 }
 
 export async function runAgentNode(params: {
@@ -60,15 +169,51 @@ export async function runAgentNode(params: {
   signal?: AbortSignal;
   emit?: StreamEmitter;
   collectedToolEvents: ToolEvent[];
-}): Promise<{ aiMessage: AIMessage; text: string }> {
-  const { nodeId, data, messages, userId, signal, emit, collectedToolEvents } =
-    params;
+  collectedSegments?: MessageNodeSegment[];
+  modelFactory?: typeof createChatModel;
+  resolveModelFn?: typeof resolveRuntimeModel;
+  tokenTracker?: TokenTracker;
+  expressionScope?: ExpressionScope;
+}): Promise<{ aiMessage: AIMessage; text: string; tokensUsed: number }> {
+  const {
+    nodeId,
+    data,
+    messages,
+    userId,
+    signal,
+    emit,
+    collectedToolEvents,
+    collectedSegments,
+    modelFactory = createChatModel,
+    resolveModelFn,
+    tokenTracker,
+    expressionScope,
+  } = params;
 
-  emit?.({ type: "node_start", nodeId, label: data.label });
+  const startTokens = tokenTracker?.usedTokens ?? 0;
 
-  const chatModel = createChatModel({
+  const apiKeyOverride = data.credentialId
+    ? await resolveLlmApiKeyFromCredential({
+        credentialId: data.credentialId,
+        userId,
+      })
+    : undefined;
+
+  const shouldResolveModel =
+    Boolean(resolveModelFn) || modelFactory === createChatModel;
+  const resolvedModel = shouldResolveModel
+    ? await (resolveModelFn ?? resolveRuntimeModel)({
+        provider: data.provider,
+        modelId: data.modelId,
+        apiKeyOverride,
+        preferSmallModel: data.preferSmallModel,
+      })
+    : { modelId: data.modelId };
+
+  const chatModel = modelFactory({
     provider: data.provider,
-    modelId: data.modelId,
+    modelId: resolvedModel.modelId,
+    apiKeyOverride,
   });
 
   const tools: StructuredToolInterface[] = buildToolsForAgent(data.tools, {
@@ -81,55 +226,136 @@ export async function runAgentNode(params: {
       ? chatModel.bindTools(tools)
       : chatModel;
 
+  const rawInstructions = data.instructions || "You are a helpful assistant.";
+  const resolvedInstructions = expressionScope
+    ? evaluateTemplate(rawInstructions, expressionScope)
+    : rawInstructions;
+
+  const memoryPrepared = await prepareMemoryMessages({
+    messages,
+    data,
+    summarize: async (transcript) => {
+      const res = await withProviderExecution(
+        data.provider,
+        () =>
+          chatModel.invoke(
+            [
+              new SystemMessage(
+                "Summarize this earlier conversation briefly in 3-5 factual bullet points."
+              ),
+              new HumanMessage(transcript),
+            ],
+            { signal }
+          ),
+        { signal }
+      );
+      return extractTextContent(res.content);
+    },
+  });
+
   const workingMessages: BaseMessage[] = [
-    new SystemMessage(data.instructions || "You are a helpful assistant."),
-    ...messages,
+    new SystemMessage(resolvedInstructions),
+    ...memoryPrepared,
   ];
 
   let toolCallsExecuted = 0;
   let finalText = "";
+  let localTokens = 0;
 
   for (let iteration = 0; iteration <= data.maxToolCalls; iteration++) {
     if (signal?.aborted) {
       throw new Error("Agent execution timed out.");
     }
 
-    const stream = await runnable.stream(workingMessages, { signal });
+    const inputTokenEstimate = workingMessages.reduce(
+      (sum, m) => sum + estimateTokens(extractTextContent(m.content)),
+      0
+    );
+    localTokens += inputTokenEstimate;
+    addTokensAndCheckCap(tokenTracker, inputTokenEstimate);
+
     let assembled: AIMessageChunk | null = null;
     let turnText = "";
+    let emittedAny = false;
 
-    for await (const chunk of stream) {
-      if (signal?.aborted) {
-        throw new Error("Agent execution timed out.");
+    const streamTurn = async () => {
+      assembled = null;
+      turnText = "";
+      const stream = await runnable.stream(workingMessages, { signal });
+      for await (const chunk of stream) {
+        if (signal?.aborted) {
+          throw new Error("Agent execution timed out.");
+        }
+
+        assembled = assembled ? assembled.concat(chunk) : chunk;
+        const delta = extractTextContent(chunk.content);
+        if (delta) {
+          emittedAny = true;
+          turnText += delta;
+          const deltaEst = Math.max(1, estimateTokens(delta));
+          localTokens += deltaEst;
+          addTokensAndCheckCap(tokenTracker, deltaEst);
+          emit?.({
+            type: "token",
+            nodeId,
+            nodeName: data.label,
+            delta,
+          });
+        }
       }
+    };
 
-      assembled = assembled ? assembled.concat(chunk) : chunk;
-      const delta = extractTextContent(chunk.content);
-      if (delta) {
-        turnText += delta;
-        emit?.({ type: "token", delta });
-      }
-    }
+    await withProviderExecution(
+      data.provider,
+      async () => {
+        if (emittedAny) {
+          throw new Error("Stream interrupted after partial output.");
+        }
+        await streamTurn();
+      },
+      { signal }
+    );
 
-    const toolCalls = assembled?.tool_calls ?? [];
+    const assembledChunk = assembled as AIMessageChunk | null;
+    const toolCalls = assembledChunk?.tool_calls ?? [];
+    const safeContent = turnText || extractTextContent(assembledChunk?.content);
     const aiMsg = new AIMessage({
-      content: assembled?.content ?? turnText,
+      content: safeContent,
       tool_calls: toolCalls,
     });
     workingMessages.push(aiMsg);
 
     if (toolCalls.length === 0) {
-      finalText = turnText || extractTextContent(aiMsg.content);
-      return { aiMessage: aiMsg, text: finalText };
+      finalText = safeContent;
+      collectedSegments?.push({
+        nodeId,
+        nodeName: data.label,
+        content: finalText,
+      });
+      return {
+        aiMessage: new AIMessage(finalText),
+        text: finalText,
+        tokensUsed: tokenTracker
+          ? tokenTracker.usedTokens - startTokens
+          : localTokens,
+      };
     }
 
     if (toolCallsExecuted >= data.maxToolCalls) {
       finalText =
         turnText ||
         "Reached the configured maximum number of tool calls before completing.";
+      collectedSegments?.push({
+        nodeId,
+        nodeName: data.label,
+        content: finalText,
+      });
       return {
         aiMessage: new AIMessage(finalText),
         text: finalText,
+        tokensUsed: tokenTracker
+          ? tokenTracker.usedTokens - startTokens
+          : localTokens,
       };
     }
 
@@ -145,6 +371,7 @@ export async function runAgentNode(params: {
       const runningEvent: ToolEvent = {
         id: callId,
         nodeId,
+        nodeName: data.label,
         toolName: call.name,
         status: "running",
         input: call.args,
@@ -173,15 +400,16 @@ export async function runAgentNode(params: {
           status = "error";
           errorMsg =
             error instanceof Error ? error.message : "Tool execution failed.";
-          outputStr = `Tool error: ${errorMsg}`;
+          outputStr = trimToolOutput(`Tool error: ${errorMsg}`);
         }
       }
 
+      const trimmedForModel = trimToolOutput(outputStr);
       const finishedAt = new Date();
       const completedEvent: ToolEvent = {
         ...runningEvent,
         status,
-        output: outputStr,
+        output: trimmedForModel,
         error: errorMsg,
         finishedAt: finishedAt.toISOString(),
         durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
@@ -193,14 +421,22 @@ export async function runAgentNode(params: {
         new ToolMessage({
           tool_call_id: callId,
           name: call.name,
-          content: outputStr,
+          content: trimmedForModel,
         })
       );
     }
   }
 
+  collectedSegments?.push({
+    nodeId,
+    nodeName: data.label,
+    content: finalText,
+  });
   return {
     aiMessage: new AIMessage(finalText),
     text: finalText,
+    tokensUsed: tokenTracker
+      ? tokenTracker.usedTokens - startTokens
+      : localTokens,
   };
 }

@@ -1,11 +1,16 @@
 import type { Agent, Conversation, Message } from "@/lib/generated/prisma/client";
-import { ensureCanvasState } from "@/modules/workflows/lib/migrate-v1";
+import {
+  ensureCanvasState,
+  sanitizeLegacyDefinition,
+} from "@/modules/workflows/lib/migrate-v1";
 import {
   agentDefinitionSchema,
+  messageMetadataSchema,
   starterPromptsSchema,
   toolEventsSchema,
   type AgentDefinition,
   type CanvasState,
+  type MessageMetadata,
   type StarterPrompts,
   type ToolEvent,
 } from "@/modules/workflows/lib/schema";
@@ -21,6 +26,8 @@ export type AgentDto = {
   starterPrompts: StarterPrompts;
   draftDefinition: AgentDefinition;
   canvas: CanvasState;
+  publishedCanvas: CanvasState | null;
+  publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -31,6 +38,7 @@ export type MessageDto = {
   role: "user" | "assistant" | "system";
   content: string;
   toolEvents: ToolEvent[];
+  metadata: MessageMetadata;
   createdAt: string;
 };
 
@@ -48,11 +56,16 @@ export function parseAgentRecord(row: Agent): AgentDto {
   const starterPrompts = starterPromptsSchema.parse(
     Array.isArray(row.starterPrompts) ? row.starterPrompts : []
   );
-  const parsedDef = agentDefinitionSchema.safeParse(row.draftDefinition);
+  const parsedDef = agentDefinitionSchema.safeParse(
+    sanitizeLegacyDefinition(row.draftDefinition)
+  );
   const draftDefinition = parsedDef.success
     ? parsedDef.data
     : agentDefinitionSchema.parse({});
   const canvas = ensureCanvasState(row.canvas, draftDefinition);
+  const publishedCanvas = row.publishedCanvas
+    ? ensureCanvasState(row.publishedCanvas, draftDefinition)
+    : null;
 
   return {
     id: row.id,
@@ -65,6 +78,8 @@ export function parseAgentRecord(row: Agent): AgentDto {
     starterPrompts,
     draftDefinition,
     canvas,
+    publishedCanvas,
+    publishedAt: row.publishedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -73,6 +88,9 @@ export function parseAgentRecord(row: Agent): AgentDto {
 export function parseMessageRecord(row: Message): MessageDto {
   const parsedEvents = toolEventsSchema.safeParse(
     Array.isArray(row.toolEvents) ? row.toolEvents : []
+  );
+  const parsedMeta = messageMetadataSchema.safeParse(
+    row.metadata && typeof row.metadata === "object" ? row.metadata : {}
   );
 
   const role =
@@ -84,6 +102,7 @@ export function parseMessageRecord(row: Message): MessageDto {
     role,
     content: row.content,
     toolEvents: parsedEvents.success ? parsedEvents.data : [],
+    metadata: parsedMeta.success ? parsedMeta.data : {},
     createdAt: row.createdAt.toISOString(),
   };
 }

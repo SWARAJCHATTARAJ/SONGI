@@ -22,29 +22,29 @@ export function CustomToolSettings({
   const cfg = parseCustomToolConfig(toolRef.config);
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-muted/30 p-3">
-      <p className="text-xs font-semibold">Custom HTTP Tool</p>
+    <div className="flex flex-col gap-2.5 rounded-control border-2 border-outline bg-card p-3">
+      <p className="text-xs font-extrabold">Custom HTTP tool</p>
       <div className="flex flex-col gap-1">
-        <Label className="text-[11px]">Tool Name</Label>
+        <Label className="text-[11px] font-medium">Tool name</Label>
         <Input
           value={cfg.name}
           onChange={(e) => onChange({ ...cfg, name: e.target.value })}
           placeholder="fetch_api"
-          className="h-8 text-xs"
+          className="h-8 font-mono text-xs"
         />
       </div>
       <div className="flex flex-col gap-1">
-        <Label className="text-[11px]">Description</Label>
+        <Label className="text-[11px] font-medium">Description</Label>
         <Input
           value={cfg.description}
           onChange={(e) => onChange({ ...cfg, description: e.target.value })}
-          placeholder="Describe when the agent should call this endpoint"
+          placeholder="Describe when to call this endpoint"
           className="h-8 text-xs"
         />
       </div>
       <div className="grid grid-cols-[100px_1fr] gap-2">
         <div className="flex flex-col gap-1">
-          <Label className="text-[11px]">Method</Label>
+          <Label className="text-[11px] font-medium">Method</Label>
           <Select
             value={cfg.method}
             onValueChange={(val) => {
@@ -53,7 +53,7 @@ export function CustomToolSettings({
               }
             }}
           >
-            <SelectTrigger size="sm" className="w-full text-xs">
+            <SelectTrigger size="sm" className="w-full font-mono text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -63,12 +63,12 @@ export function CustomToolSettings({
           </Select>
         </div>
         <div className="flex flex-col gap-1">
-          <Label className="text-[11px]">Endpoint URL</Label>
+          <Label className="text-[11px] font-medium">Endpoint URL</Label>
           <Input
             value={cfg.url}
             onChange={(e) => onChange({ ...cfg, url: e.target.value })}
             placeholder="https://api.example.com/data"
-            className="h-8 text-xs"
+            className="h-8 font-mono text-xs"
           />
         </div>
       </div>

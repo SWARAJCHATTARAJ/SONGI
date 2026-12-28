@@ -21,23 +21,38 @@ export function UserButton({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex items-center gap-2 rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <DropdownMenuTrigger className="flex items-center gap-2 rounded-full p-0.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
         <Avatar>
-          {user.image && <AvatarImage src={user.image} alt={user.name ?? "User"} />}
-          <AvatarFallback>{user.name?.[0] ?? user.email[0]}</AvatarFallback>
+          {user.image && (
+            <AvatarImage src={user.image} alt={user.name ?? "User"} />
+          )}
+          <AvatarFallback>{(user.name?.[0] ?? user.email[0]).toUpperCase()}</AvatarFallback>
         </Avatar>
-        {user.name && <span className="text-sm">{user.name}</span>}
+        {user.name && (
+          <span className="hidden text-sm font-medium sm:inline">
+            {user.name}
+          </span>
+        )}
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="font-normal">
-            {user.name && <p className="font-medium">{user.name}</p>}
-            <p className="text-muted-foreground">{user.email}</p>
+            {user.name && (
+              <p className="font-heading font-extrabold text-foreground">
+                {user.name}
+              </p>
+            )}
+            <p className="truncate font-mono text-xs text-muted-foreground">
+              {user.email}
+            </p>
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => signOut()} className="cursor-pointer hover:bg-destructive/10 focus:bg-destructive/10">
+        <DropdownMenuItem
+          onClick={() => signOut()}
+          className="cursor-pointer font-medium"
+        >
           <HugeiconsIcon icon={Logout01Icon} strokeWidth={2} />
           Sign out
         </DropdownMenuItem>

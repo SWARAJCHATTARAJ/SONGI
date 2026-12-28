@@ -1,6 +1,6 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
-import { fetchWithTimeout, trimToolOutput } from "./trim";
+import { fetchWithTimeout, trimToolOutput } from "./safe-fetch";
 
 const weatherInputSchema = z.object({
   city: z.string().trim().min(1, "City name is required").max(120),

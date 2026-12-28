@@ -1,138 +1,109 @@
-<div align="center">
+# Songi
 
-# songi.
+Draw a team of AI agents, press run, and watch them pass the work around.
 
-**Build AI agents on a canvas. Chat with them in seconds.**
+*Songi (সঙ্গী) is Bengali for "companion" or "friend". These friends read your documents, call your APIs and ask permission before doing anything drastic, if you put an approval node there. The ball is in your court.*
 
-Songi (সঙ্গী) means "friend" in Bengali. Drag nodes, wire up tools, and get an agent that actually does things.
+[![CI](https://github.com/SWARAJCHATTARAJ/SONGI/actions/workflows/ci.yml/badge.svg)](https://github.com/SWARAJCHATTARAJ/SONGI/actions/workflows/ci.yml)
 
-![Next.js](https://img.shields.io/badge/Next.js_16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
-![React](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![Tailwind](https://img.shields.io/badge/Tailwind_v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
-![Prisma](https://img.shields.io/badge/Prisma_7-2D3748?style=for-the-badge&logo=prisma&logoColor=white)
-![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C?style=for-the-badge&logo=langchain&logoColor=white)
+![A support request being routed to the billing agent on the canvas, with its reply in the chat panel](public/screenshots/builder.png)
 
-</div>
+Above: someone was charged twice. The router sent them to the billing agent and not to the tech agent, who would have suggested restarting the invoice.
 
-<!-- Add a screenshot or GIF of the canvas here:
-<p align="center"><img src="./docs/demo.gif" width="800" alt="Songi canvas demo" /></p>
--->
+## Why this exists
 
-## What it does
+A single prompt is fine until the job has steps. Then you want one agent to research, another to write, a third to say "no, do it again", and you want to know which of them made that up.
 
-Songi is a visual agent builder. You lay out a workflow on a canvas, pick the tools your agent can use, and test it in a streaming chat panel. Behind the canvas, your graph is compiled into a LangGraph workflow and run on the model you choose.
+Songi puts those steps on a canvas. Every run records what each node received, what it said, how long it took and how many tokens it spent, so the blame lands on the right box.
 
-## Features
+## What you can do with it
 
-- **Visual builder.** Start, Agent and End nodes on a React Flow canvas. Connect them, save, reload, and the layout comes back exactly as you left it.
-- **Streaming playground.** Tokens stream in as they are generated, and every tool call shows up in the chat so you can see what the agent did.
-- **Built-in tools.** Web search (Tavily), weather (Open-Meteo), GitHub file reading, a calculator, a webpage reader, and custom HTTP tools you define yourself.
-- **Pick your model.** Groq by default. OpenAI and NVIDIA NIM work through the same factory, switched with one env variable.
-- **Graph validation.** Orphan nodes, missing entry points and unwanted cycles are caught before an agent runs.
-- **Private by default.** GitHub sign in, protected routes, and every agent and conversation is scoped to its owner.
-- **Safe tools.** Typed inputs, request timeouts, trimmed outputs, and SSRF protection on the webpage reader.
+Start from a template, wire nodes by hand, or type a sentence and let Songi draft the workflow for you to argue with.
 
-## Tech stack
-
-| Layer | Tools |
+| If you want to | Use |
 | --- | --- |
-| Framework | Next.js 16, React 19, TypeScript |
-| UI | Tailwind CSS v4, shadcn/ui, React Flow (xyflow), Hugeicons |
-| State and data | Zustand, TanStack Query, Zod |
-| Auth | Better Auth with GitHub OAuth |
-| Database | PostgreSQL (Neon), Prisma 7 |
-| AI | LangChain, LangGraph, Groq / OpenAI / NVIDIA NIM |
-| Tools | Tavily, Open-Meteo, GitHub REST API |
+| Send different questions to different agents | Router or Supervisor |
+| Ask several agents at once and combine the answers | Parallel and Merge |
+| Try again, but not forever | Loop, which has a hard limit |
+| Do the same thing to every item in a list | For Each, up to 50 items |
+| Stop before something regrettable happens | Human Approval |
+| Answer from your own files | Knowledge (text, Markdown, PDF) |
+| Tell the outside world | Slack, Email, Google Sheets or HTTP |
 
-## Getting started
+Workflows run from the chat panel, a secret webhook URL or a cron schedule. You can publish versions, roll back to an older one when your "small improvement" wasn't, and export agents as JSON with the credentials stripped out.
 
-You need Node.js 20+, pnpm, a PostgreSQL database (Neon works well) and a GitHub OAuth app.
+On a keyboard there is a command palette (`Ctrl/⌘ K`), undo, redo and a tidy button for canvases that look like dropped spaghetti. On a phone you get bottom navigation and one pane at a time, so you can check on your agents from somewhere you shouldn't be working.
+
+| Your agents | What they did |
+| --- | --- |
+| ![List of agents](public/screenshots/agents.png) | ![Run history with a per-node timeline](public/screenshots/runs.png) |
+
+## Under the hood
+
+```mermaid
+flowchart LR
+  A[Canvas] -->|save| B[Validation]
+  B --> C[LangGraph compiler]
+  C --> D[Agents, routers, tools]
+  D -->|server-sent events| E[Chat and canvas]
+  D <--> F[(Postgres + pgvector)]
+  D --> G[Groq or NVIDIA NIM]
+  H[Webhook or cron] --> C
+```
+
+Next.js 16, React 19, TypeScript, Tailwind CSS v4, React Flow, Zustand, TanStack Query, Zod, Better Auth, Prisma 7, LangGraph and PostgreSQL with pgvector.
+
+## Trust issues, handled
+
+Language models are enthusiastic and URLs are sometimes hostile, so:
+
+- Saved credentials are encrypted with AES-256-GCM and never sent back to the browser.
+- Outbound requests are checked against private network addresses, including after redirects.
+- Every action checks who you are and whether the thing is yours.
+- Runs are rate limited (20 an hour by default) and capped on steps, tokens and time. An agent stuck in a loop gets cut off before your bill notices.
+
+## Run it locally
+
+You need Node.js 20 or newer, pnpm, PostgreSQL with `pgvector` ([Neon](https://neon.tech) works well), a [Groq](https://console.groq.com) or NVIDIA NIM API key, and a GitHub OAuth app whose callback URL is `http://localhost:3000/api/auth/callback/github`.
 
 ```bash
-git clone https://github.com/SWARAJCHATTARAJ/songi.git
-cd songi
+git clone https://github.com/SWARAJCHATTARAJ/SONGI.git
+cd SONGI
 pnpm install
 cp .env.example .env
 ```
 
-Fill in `.env` (see below), then set up the database and start the app:
+Fill in `.env`. The comments in it explain each value. Then:
 
 ```bash
-pnpm prisma generate
-pnpm prisma migrate dev
+pnpm prisma migrate deploy --config prisma7.config.ts
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [localhost:3000](http://localhost:3000) and make a friend.
 
-## Environment variables
+`pnpm test`, `pnpm lint`, `pnpm tsc --noEmit` and `pnpm build` do what you expect. To put it on the internet, follow [DEPLOY.md](./DEPLOY.md).
 
-| Variable | Required | Notes |
-| --- | --- | --- |
-| `DATABASE_URL` | Yes | PostgreSQL connection string |
-| `BETTER_AUTH_SECRET` | Yes | Long random string |
-| `BETTER_AUTH_URL` | Yes | `http://localhost:3000` in development |
-| `GITHUB_CLIENT_ID` | Yes | From your GitHub OAuth app |
-| `GITHUB_CLIENT_SECRET` | Yes | From your GitHub OAuth app |
-| `LLM_PROVIDER` | Yes | `groq`, `openai` or `nvidia` |
-| `GROQ_API_KEY` | If using Groq | Default provider |
-| `OPENAI_API_KEY` | If using OpenAI | |
-| `NVIDIA_API_KEY` | If using NVIDIA NIM | Uses the OpenAI-compatible endpoint |
-| `TAVILY_API_KEY` | For web search | Free tier at tavily.com |
+## Things that will bite you
 
-For GitHub OAuth, set the callback URL to:
+**Migrations.** Prisma can't describe the pgvector HNSW index, so it helpfully offers to delete it. Create migrations with `--create-only`, remove any `DROP INDEX "knowledge_chunk_embedding_hnsw_idx"` line, then run `migrate deploy`.
 
-```
-http://localhost:3000/api/auth/callback/github
-```
+**Knowledge uploads greyed out?** Set `NVIDIA_API_KEY` and `EMBEDDINGS_MODEL`. The embedding size has to be 1024.
 
-## Project structure
+**Your API keys, other people's prompts.** Anyone who can sign in with GitHub can run agents on the keys in your `.env`. The limit is per user, with no overall cap, so think about that before sharing the link widely.
 
-```
-app/                 Routes, layouts and API handlers
-  api/agents/[agentid]/run/   Streaming run endpoint
-components/          Shared UI (shadcn/ui and app components)
-lib/                 Env validation, db client, auth setup
-modules/
-  agents/            Agent CRUD, queries and hooks
-  builder/           Canvas, node components and Zustand store
-  playground/        Chat panel and stream client
-  runtime/           LLM factory, graph validation, LangGraph compile and run
-  tools/             Search, weather, GitHub, calculator, webpage, custom HTTP
-  workflows/         Zod schemas for definitions and canvas state
-prisma/              Schema and migrations
+## Where things live
+
+```text
+app/          pages and API routes
+components/   shared interface pieces
+lib/          env, database, auth
+modules/      one folder per feature
+prisma/       schema and migrations
 ```
 
-## Scripts
+## Who made this
 
-```bash
-pnpm dev        # start the dev server
-pnpm build      # production build
-pnpm lint       # run ESLint
-pnpm prisma migrate dev   # apply migrations
-```
+[Swaraj Chattaraj](https://swarajchattaraj.tech), who now has more AI friends than is strictly reasonable. Also on [GitHub](https://github.com/SWARAJCHATTARAJ) and [LinkedIn](https://linkedin.com/in/swarajchattaraj).
 
-## Roadmap
-
-- [ ] Rate limiting on the run endpoint
-- [ ] Agent templates
-- [ ] Share and publish agents
-- [ ] More built-in tools
-- [ ] Conversation history search
-
-## Contributing
-
-Issues and pull requests are welcome. Run `pnpm lint` and `pnpm build` before you open one.
-
-## Author
-
-Built by [Swaraj Chattaraj](https://swarajchattaraj.tech). Find me on [GitHub](https://github.com/SWARAJCHATTARAJ) and [LinkedIn](https://linkedin.com/in/swarajchattaraj).
-
----
-
-<div align="center">
-
-songi means friend. Go build one.
-
-</div>
+[MIT licensed](./LICENSE). Take it, break it, fix it, tell me about it.

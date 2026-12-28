@@ -1,6 +1,5 @@
 import {
   customToolConfigSchema,
-  type AgentToolRef,
   type CustomToolConfig,
 } from "@/modules/workflows/lib/schema";
 
@@ -25,8 +24,4 @@ export function parseCustomToolConfig(
     return parsed.data;
   }
   return defaultCustomToolConfig();
-}
-
-export function isCustomHttpTool(tool: AgentToolRef): boolean {
-  return tool.toolId === "custom_http";
 }
