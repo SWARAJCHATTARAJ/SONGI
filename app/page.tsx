@@ -106,7 +106,7 @@ export default function HomePage() {
             The canvas is checked against Zod schemas and graph rules, compiled
             into a LangGraph workflow and streamed back over server-sent events.
             It runs on Next.js, PostgreSQL with pgvector, Prisma and Better
-            Auth, with models from Groq or NVIDIA NIM.
+            Auth, with models from Groq.
           </p>
           <Screenshot
             src="/screenshots/runs.png"

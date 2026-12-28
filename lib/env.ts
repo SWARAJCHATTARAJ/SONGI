@@ -63,16 +63,11 @@ const envSchema = z.object({
   ARIA_API_KEY: optionalNonEmpty(),
   PROSNO_API_URL: optionalUrl(),
   PROSNO_API_KEY: optionalNonEmpty(),
-  LLM_PROVIDER: z.preprocess(
-    emptyToUndefined,
-    z.enum(["groq", "nvidia"]).default("groq")
-  ),
   GROQ_API_KEY: optionalNonEmpty(),
   GROQ_DEFAULT_MODEL: optionalNonEmpty(),
-  NVIDIA_API_KEY: optionalNonEmpty(),
-  NVIDIA_BASE_URL: defaultUrl("https://integrate.api.nvidia.com/v1"),
-  NVIDIA_DEFAULT_MODEL: optionalNonEmpty(),
   PROVIDER_CONCURRENCY_LIMIT: defaultInt(2, 1, 20),
+  EMBEDDINGS_API_KEY: optionalNonEmpty(),
+  EMBEDDINGS_BASE_URL: defaultUrl("https://api.mistral.ai/v1"),
   EMBEDDINGS_MODEL: optionalNonEmpty(),
   EMBEDDINGS_DIMENSIONS: defaultInt(1024, 128, 3072),
   UPLOAD_MAX_BYTES: defaultInt(5 * 1024 * 1024, 1024, 25 * 1024 * 1024),

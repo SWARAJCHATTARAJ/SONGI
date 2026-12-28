@@ -143,8 +143,8 @@ export function KnowledgePageContent() {
               </p>
             ) : (
               <p>
-                Document uploads are disabled until NVIDIA NIM embeddings are
-                configured in <code className="font-mono font-bold">.env</code>:{" "}
+                Document uploads are disabled until embeddings are
+                configured. Add to your environment variables:{" "}
                 <code className="font-mono font-bold">
                   {configQuery.data.missing.join(", ")}
                 </code>{" "}
@@ -217,7 +217,7 @@ export function KnowledgePageContent() {
                         title={
                           canUpload
                             ? "Upload .txt, .md, or .pdf"
-                            : "Configure EMBEDDINGS_MODEL and NVIDIA_API_KEY in .env to enable uploads"
+                            : "Set EMBEDDINGS_API_KEY to enable uploads"
                         }
                       >
                         {isUploading ? (

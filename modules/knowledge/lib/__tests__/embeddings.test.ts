@@ -7,34 +7,31 @@ import {
 } from "@/modules/knowledge/lib/embeddings";
 
 afterEach(() => {
-  delete process.env.NVIDIA_API_KEY;
-  delete process.env.NVIDIA_BASE_URL;
+  delete process.env.EMBEDDINGS_API_KEY;
+  delete process.env.EMBEDDINGS_BASE_URL;
   delete process.env.EMBEDDINGS_MODEL;
   delete process.env.EMBEDDINGS_DIMENSIONS;
 });
 
-describe("NVIDIA NIM embeddings configuration, batching, and retry", () => {
-  it("reports missing NVIDIA_API_KEY and EMBEDDINGS_MODEL without guessing defaults", () => {
+describe("embeddings configuration, batching, and retry", () => {
+  it("needs only an API key and defaults to Mistral", () => {
     const emptyStatus = getEmbeddingsConfigStatus();
     expect(emptyStatus.configured).toBe(false);
-    expect(emptyStatus.model).toBeNull();
-    expect(emptyStatus.missing).toEqual(["NVIDIA_API_KEY", "EMBEDDINGS_MODEL"]);
-
-    process.env.NVIDIA_API_KEY = "nvapi-test";
-    const missingModel = getEmbeddingsConfigStatus();
-    expect(missingModel.configured).toBe(false);
-    expect(missingModel.missing).toEqual(["EMBEDDINGS_MODEL"]);
+    expect(emptyStatus.missing).toEqual(["EMBEDDINGS_API_KEY"]);
     expect(() => resolveEmbeddingConfig()).toThrow(EmbeddingsConfigurationError);
 
-    process.env.EMBEDDINGS_MODEL = "nvidia/nv-embedqa-e5-v5";
-    const ready = getEmbeddingsConfigStatus();
-    expect(ready.configured).toBe(true);
-    expect(ready.dimensions).toBe(1024);
+    process.env.EMBEDDINGS_API_KEY = "test-key";
+    expect(getEmbeddingsConfigStatus().configured).toBe(true);
+    expect(resolveEmbeddingConfig()).toMatchObject({
+      model: "mistral-embed",
+      url: "https://api.mistral.ai/v1/embeddings",
+      dimensions: 1024,
+    });
   });
 
   it("rejects mismatched EMBEDDINGS_DIMENSIONS against vector(1024) column", () => {
-    process.env.NVIDIA_API_KEY = "nvapi-test";
-    process.env.EMBEDDINGS_MODEL = "nvidia/nv-embedqa-e5-v5";
+    process.env.EMBEDDINGS_API_KEY = "test-test";
+    process.env.EMBEDDINGS_MODEL = "mistral-embed";
     process.env.EMBEDDINGS_DIMENSIONS = "1536";
 
     const status = getEmbeddingsConfigStatus();
@@ -44,8 +41,8 @@ describe("NVIDIA NIM embeddings configuration, batching, and retry", () => {
   });
 
   it("batches inputs and retries 429/5xx with backoff", async () => {
-    process.env.NVIDIA_API_KEY = "nvapi-test";
-    process.env.EMBEDDINGS_MODEL = "nvidia/nv-embedqa-e5-v5";
+    process.env.EMBEDDINGS_API_KEY = "test-test";
+    process.env.EMBEDDINGS_MODEL = "mistral-embed";
     process.env.EMBEDDINGS_DIMENSIONS = "1024";
 
     let callCount = 0;
@@ -82,8 +79,8 @@ describe("NVIDIA NIM embeddings configuration, batching, and retry", () => {
   });
 
   it("does not retry 401 errors and surfaces clear error", async () => {
-    process.env.NVIDIA_API_KEY = "nvapi-bad";
-    process.env.EMBEDDINGS_MODEL = "nvidia/nv-embedqa-e5-v5";
+    process.env.EMBEDDINGS_API_KEY = "test-bad";
+    process.env.EMBEDDINGS_MODEL = "mistral-embed";
 
     let calls = 0;
     const mockFetch: typeof fetch = async () => {

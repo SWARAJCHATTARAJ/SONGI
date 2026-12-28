@@ -108,7 +108,6 @@ export async function searchKnowledgeBase(params: {
     ? await params.embedFn(query)
     : (
         await embedTexts([query], {
-          inputType: "query",
           signal: params.signal,
         })
       )[0];

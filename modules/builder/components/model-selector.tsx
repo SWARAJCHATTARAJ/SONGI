@@ -29,14 +29,10 @@ import {
   getFallbackModelsForProvider,
   isLegacyUnavailableModelId,
   modelToolTestKey,
-  PROVIDER_LABELS,
 } from "@/modules/builder/lib/models";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 import type { ModelTestResultDto } from "@/modules/runtime/actions/models";
-import {
-  llmProviderSchema,
-  type LlmProvider,
-} from "@/modules/workflows/lib/schema";
+import type { LlmProvider } from "@/modules/workflows/lib/schema";
 
 export function ModelSelector({
   provider,
@@ -49,7 +45,7 @@ export function ModelSelector({
   modelId: string;
   credentialId?: string;
   hasTools?: boolean;
-  onChange: (patch: { provider?: LlmProvider; modelId?: string }) => void;
+  onChange: (patch: { modelId?: string }) => void;
 }) {
   const modelsQuery = useProviderModels(provider, credentialId);
   const testModel = useTestNodeModel();
@@ -130,81 +126,51 @@ export function ModelSelector({
 
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-extrabold">Provider</Label>
-          <Select
-            value={provider}
-            onValueChange={(raw) => {
-              const res = llmProviderSchema.safeParse(raw);
-              if (!res.success) return;
-              setChatTestResult(null);
-              setToolTestUiResult(null);
-              onChange({
-                provider: res.data,
-                modelId: "default",
-              });
-            }}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-1">
+          <Label className="text-xs font-extrabold">Model</Label>
+          <button
+            type="button"
+            onClick={() => void modelsQuery.refetch()}
+            disabled={modelsQuery.isFetching}
+            title="Refresh models from provider"
+            className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-50"
           >
-            <SelectTrigger size="sm" className="w-full text-xs">
-              <SelectValue>{PROVIDER_LABELS[provider]}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {(Object.keys(PROVIDER_LABELS) as LlmProvider[]).map((key) => (
-                <SelectItem key={key} value={key}>
-                  {PROVIDER_LABELS[key]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            <AppIcon
+              icon={RefreshIcon}
+              className={
+                modelsQuery.isFetching ? "size-3 animate-spin" : "size-3"
+              }
+            />
+            {isFallbackSource ? "fallback" : "live"}
+          </button>
         </div>
-
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-1">
-            <Label className="text-xs font-extrabold">Model</Label>
-            <button
-              type="button"
-              onClick={() => void modelsQuery.refetch()}
-              disabled={modelsQuery.isFetching}
-              title="Refresh models from provider"
-              className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-50"
-            >
-              <AppIcon
-                icon={RefreshIcon}
-                className={
-                  modelsQuery.isFetching ? "size-3 animate-spin" : "size-3"
-                }
-              />
-              {isFallbackSource ? "fallback" : "live"}
-            </button>
-          </div>
-          <Select
-            value={modelId}
-            onValueChange={(val) => {
-              if (!val) return;
-              setChatTestResult(null);
-              setToolTestUiResult(null);
-              onChange({ modelId: val });
-            }}
-          >
-            <SelectTrigger size="sm" className="w-full font-mono text-xs">
-              <SelectValue>{selectValueLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="default">
-                Default ({defaultTarget})
+        <Select
+          value={modelId}
+          onValueChange={(val) => {
+            if (!val) return;
+            setChatTestResult(null);
+            setToolTestUiResult(null);
+            onChange({ modelId: val });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full font-mono text-xs">
+            <SelectValue>{selectValueLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="default">
+              Default ({defaultTarget})
+            </SelectItem>
+            {listedModels.map((m) => (
+              <SelectItem key={m.id} value={m.id}>
+                {m.verified ? m.id : `${m.id} (not verified)`}
               </SelectItem>
-              {listedModels.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.verified ? m.id : `${m.id} (not verified)`}
-                </SelectItem>
-              ))}
-              {modelId !== "default" && !isInListedModels && (
-                <SelectItem value={modelId}>Custom: {modelId}</SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-        </div>
+            ))}
+            {modelId !== "default" && !isInListedModels && (
+              <SelectItem value={modelId}>Custom: {modelId}</SelectItem>
+            )}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="flex flex-col gap-1">

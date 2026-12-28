@@ -25,6 +25,7 @@ import {
 import type {
   CanvasNode,
   CanvasState,
+  LlmProvider,
   MessageNodeSegment,
   RouterNodeData,
   ToolEvent,
@@ -172,7 +173,7 @@ function matchRuleCondition(condition: string, text: string): boolean {
 
 async function runStructuredDecision<T extends z.ZodTypeAny>(params: {
   modelFactory: typeof createChatModel;
-  provider: "groq" | "nvidia";
+  provider: LlmProvider;
   modelId: string;
   schema: T;
   systemPrompt: string;

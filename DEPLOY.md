@@ -51,14 +51,12 @@ In **Vercel → Project Settings → Environment Variables**, generate fresh pro
 | `BETTER_AUTH_URL` | `https://your-domain.com` (exact HTTPS origin, no trailing slash) |
 | `GITHUB_CLIENT_ID` | Production GitHub OAuth app Client ID |
 | `GITHUB_CLIENT_SECRET` | Production GitHub OAuth app Client Secret |
-| `LLM_PROVIDER` | `groq` or `nvidia` (default `groq`) |
 | `GROQ_API_KEY` | Your Groq API key |
 | `GROQ_DEFAULT_MODEL` | Optional default Groq model (if unset, uses first model returned by Groq) |
-| `NVIDIA_API_KEY` | Your NVIDIA NIM API key |
-| `NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` |
-| `NVIDIA_DEFAULT_MODEL` | Optional default NVIDIA NIM model (e.g. `moonshotai/kimi-k3.1-pro`) |
 | `PROVIDER_CONCURRENCY_LIMIT` | `2` (per-provider concurrent LLM requests cap) |
-| `EMBEDDINGS_MODEL` | NVIDIA NIM embedding model id (required to enable Knowledge uploads) |
+| `EMBEDDINGS_API_KEY` | Mistral API key (required to enable Knowledge uploads) |
+| `EMBEDDINGS_BASE_URL` | Optional, default `https://api.mistral.ai/v1` |
+| `EMBEDDINGS_MODEL` | Optional, default `mistral-embed` |
 | `EMBEDDINGS_DIMENSIONS` | `1024` (must match `vector(1024)` migration column) |
 | `UPLOAD_MAX_BYTES` | `5242880` (5 MB upload cap per document) |
 | `CREDENTIALS_KEY` | Fresh Base64-encoded 32-byte AES-256-GCM key (`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`) |
@@ -109,4 +107,4 @@ Every call verifies `CRON_SECRET` with `crypto.timingSafeEqual` and advances due
 - [ ] `BETTER_AUTH_URL` matches the live HTTPS custom domain with no trailing slash.
 - [ ] Production GitHub OAuth app callback is `https://<domain>/api/auth/callback/github`.
 - [ ] HTTPS custom domain resolves with valid TLS and security headers (`Content-Security-Policy`, `X-Frame-Options`, `Referrer-Policy`).
-- [ ] Sign in with GitHub, verify Groq & NVIDIA NIM model dropdowns + Test model / Test tool calling, run a multi-agent workflow, upload a Knowledge document (once `EMBEDDINGS_MODEL` is set), and verify webhook + 429 rate-limit feedback.
+- [ ] Sign in with GitHub, verify the model dropdown + Test model / Test tool calling, run a multi-agent workflow, upload a Knowledge document (once `EMBEDDINGS_API_KEY` is set), and verify webhook + 429 rate-limit feedback.
